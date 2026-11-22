@@ -1032,6 +1032,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            font-size:var(--fs,22px);letter-spacing:.08em;line-height:1.15;
            white-space:nowrap;color:var(--c1);text-shadow:var(--sh);
            -webkit-text-fill-color:currentColor;}
+    /* 刚落位的词：整字先暗一档，一道白光从上往下扫，扫过的部分点亮成全亮色，
+       扫完正好整字亮透，光晕同时退掉。深色主题里字本就接近纯白，
+       只加白光看不出来，所以用「暗→亮」的填充来表现光。
+       --py 是光带位置，--cd 是未扫到的暗色，--hlg/--glw 是光晕。 */
+    body[data-layout="reveal"] .col.lit .w.glow{
+        color:transparent;
+        background-image:linear-gradient(to bottom,
+            var(--c1) 0,
+            var(--c1) calc(var(--py,0px)),
+            var(--sp,#fff) calc(var(--py,0px) + 1px),
+            var(--sp,#fff) calc(var(--py,0px) + 7px),
+            var(--cd,var(--c1)) calc(var(--py,0px) + 8px),
+            var(--cd,var(--c1)) 100%);
+        -webkit-background-clip:text;background-clip:text;
+        -webkit-text-fill-color:transparent;
+        filter:drop-shadow(0 0 .10em var(--hlg,transparent))
+               drop-shadow(0 0 .26em var(--glw,transparent))
+               drop-shadow(0 0 .52em var(--glw,transparent));}
     </style></head><body data-kind="idle">
     <div id="wrap">
       <div id="strip">
@@ -1210,6 +1228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       dimEl.textContent='';
       litEl.textContent='';
       hotIdx=-1;
+      glowIdx=-1;      // 换句后旧的光不属于新词，重新开始
       const chars=Array.from(text);
       charsArr=chars;
       if(wt && wt.length===chars.length){ starts=wt.slice(); }
@@ -1316,6 +1335,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tk.el.style.transform='translateY('+(dy*(1-e)).toFixed(1)+'px)';
         tk.el.style.opacity=(k<=0?0:(k<0.12?(k/0.12)*0.45:0.45+(k-0.12)/0.88*0.55)).toFixed(3);
       }
+      paintGlow(p);
+    }
+
+    // 最新落位的那个词带一道扫光：白光从字头扫到字尾，光晕同步退去。
+    // 同一时刻只有最新的一个词有光——下一个词落位时，前一个立刻交出去。
+    const SWEEP=0.42;      // 扫光时长(秒)，词间距更短时自动压缩，保证扫得完
+    let glowIdx=-1;
+    // 按比例压暗一个颜色（主题里的光晕是 rgba 字符串）
+    function fadeCol(s,a){
+      if(!s) return 'transparent';
+      const i=s.indexOf('('), j=s.indexOf(')');
+      if(i<0||j<0) return s;                 // #ffffff 这类不处理
+      const p=s.slice(i+1,j).split(',').map(v=>parseFloat(v));
+      if(p.length<4) p.push(1);
+      return 'rgba('+p[0]+','+p[1]+','+p[2]+','+(p[3]*a).toFixed(3)+')';
+    }
+    function paintGlow(p){
+      let best=-1, bt=-1e9;
+      for(let i=0;i<toks.length;i++){
+        const tk=toks[i];
+        if(tk.k==='sp'||!tk.el) continue;
+        let s=leadAt[i];
+        if(s===null||s===undefined) s=starts[tk.a];
+        if(s===undefined) continue;
+        const done=s+RISE;                 // 落位时刻
+        if(p>=done && done>bt){ best=i; bt=done; }
+      }
+      if(glowIdx>=0 && glowIdx!==best && toks[glowIdx] && toks[glowIdx].el){
+        const o=toks[glowIdx].el;
+        o.classList.remove('glow');
+        o.style.removeProperty('--py'); o.style.removeProperty('--cd');
+        o.style.removeProperty('--hlg'); o.style.removeProperty('--glw');
+      }
+      glowIdx=best;
+      if(best<0) return;
+      const el=toks[best].el;
+      // 下一个词的落位时刻，用来决定这一道扫光该多快扫完
+      let nd=Infinity;
+      for(let j=best+1;j<toks.length;j++){
+        if(toks[j].k==='sp'||!toks[j].el) continue;
+        let s2=leadAt[j];
+        if(s2===null||s2===undefined) s2=starts[toks[j].a];
+        if(s2===undefined) continue;
+        nd=s2+RISE; break;
+      }
+      const sw=Math.min(SWEEP, Math.max(0.18, (isFinite(nd)?nd-bt:SWEEP)));
+      const u=(p-bt)/sw;
+      if(u>1){
+        el.classList.remove('glow');
+        el.style.removeProperty('--py'); el.style.removeProperty('--cd');
+        el.style.removeProperty('--hlg'); el.style.removeProperty('--glw');
+        glowIdx=-1;
+        return;
+      }
+      if(!el.classList.contains('glow')) el.classList.add('glow');
+      const h=heights[best]||22;
+      const ga=Math.max(0,1-u*1.5), th=themes[curTheme]||themes.ink;
+      el.style.setProperty('--py',(-9+u*(h+18)).toFixed(1)+'px');
+      el.style.setProperty('--cd',fadeCol(th.c1,0.50));
+      el.style.setProperty('--hlg',fadeCol(th.hl,ga));
+      el.style.setProperty('--glw',fadeCol(th.g,ga));
     }
 
     // 长句：随唱到的位置把整列轻轻向上带，尾巴就露出来了
