@@ -159,6 +159,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var fontSize: Double = 22
     var showNext: Bool = true
     var themeName: String = "ink"
+    /// 自定义配色只存一个基色，页面上那五档（实字/暗字/光晕/频谱/高光）
+    /// 全部由它按同一套衰减规则推出来，跟三套预设是同一套关系，不会配出脏色。
+    var customHex: String = "#C6F4E4"
+    /// 「自定义…」那一项要拿它换前面的色块小图
+    var customThemeItem: NSMenuItem?
+    /// 取色面板是否已经按我们的默认值配过一次（模式、透明度）
+    var panelConfigured = false
     var halo: String = "ink"
     /// 排版方式 scan=逐字点亮（默认） reveal=逐词浮现
     var layoutMode: String = "scan"
@@ -206,6 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showNext = UserDefaults.standard.bool(forKey: "showNext")
         }
         if let t = UserDefaults.standard.string(forKey: "theme") { themeName = t }
+        if let c = UserDefaults.standard.string(forKey: "customColor") { customHex = c }
         if let b = UserDefaults.standard.string(forKey: "halo") { halo = b }
         if let l = UserDefaults.standard.string(forKey: "layout"), lNames.contains(l) { layoutMode = l }
         if let sp = UserDefaults.standard.string(forKey: "spectrum"), sNames.contains(sp) { spectrumMode = sp }
@@ -487,7 +495,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applyStyle() {
-        let js = "setFont(\(Int(fontSize))); setTheme('\(themeName)'); setColumns(\(showNext)); setHalo('\(halo)'); setLayout('\(layoutMode)');"
+        // 先把自定义色推过去，再切主题：第一次切到 custom 时页面就已有色可用
+        let js = "setCustomColor('\(customHex)'); setFont(\(Int(fontSize))); setTheme('\(themeName)'); setColumns(\(showNext)); setHalo('\(halo)'); setLayout('\(layoutMode)');"
         web.evaluateJavaScript(js)
         panel.setFrame(targetFrame(), display: true)
     }
@@ -807,6 +816,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             tcMenu.addItem(item)
         }
         tcItem.submenu = tcMenu
+
+        // 自定义：三套预设不动，底下单开一个入口。
+        // 下拉菜单里塞不进真正的 RGB 滑杆（菜单会把鼠标事件吃掉），
+        // 所以这里只负责「切到自定义 + 打开系统取色器」，调色交给 NSColorPanel。
+        tcMenu.addItem(.separator())
+        let customItem = NSMenuItem(title: "自定义…", action: #selector(openColorPanel(_:)), keyEquivalent: "")
+        customItem.target = self
+        customItem.tag = 3
+        customItem.state = (themeName == "custom") ? .on : .off
+        customItem.image = swatchImage(customHex)
+        tcMenu.addItem(customItem)
+        customThemeItem = customItem
+
         menu.addItem(tcItem)
 
         let haloItem = NSMenuItem(title: "字晕", action: nil, keyEquivalent: "")
@@ -897,8 +919,89 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func setTheme(_ sender: NSMenuItem) {
         themeName = ["ink", "paper", "jade"][sender.tag]
         UserDefaults.standard.set(themeName, forKey: "theme")
+        dismissColorPanel()
         rebuildMenuStates()
         applyStyle()
+    }
+
+    // MARK: 自定义配色
+
+    /// 点「自定义…」：先切过去（页面立刻变成上次存下的颜色），再把取色器叫出来。
+    @objc func openColorPanel(_ sender: NSMenuItem) {
+        let firstEntry = (themeName != "custom")
+        themeName = "custom"
+        UserDefaults.standard.set(themeName, forKey: "theme")
+        // 头一次进自定义，按基色的深浅替你选一次字晕；之后你手改过就不再插手
+        if firstEntry { autoHaloFor(customHex) }
+        rebuildMenuStates()
+        applyStyle()
+        presentColorPanel()
+    }
+
+    func presentColorPanel() {
+        // 等菜单收完再叫面板：在菜单 action 里同步 makeKeyAndOrderFront，
+        // 状态栏菜单关闭的过程会把它吞掉（面板不出现，但 target 已经设好了）
+        DispatchQueue.main.async {
+            let p = NSColorPanel.shared
+            p.showsAlpha = false          // 透明度由那五档派生规则自己管，别让人手调出透明字
+            p.isContinuous = true         // 拖动过程中每一帧都回传，边调边看
+            if !self.panelConfigured {    // 第一次打开落在 RGB 滑杆上；之后你换到色轮/吸管就不再改
+                p.mode = .RGB             // 「RGB 滑杆」那一页
+                self.panelConfigured = true
+            }
+            p.setTarget(self)
+            p.setAction(#selector(self.colorPicked(_:)))
+            if let c = NSColor(hex: self.customHex) { p.color = c }
+            NSApp.activate(ignoringOtherApps: true)
+            p.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    /// 切回预设时把取色器关掉并解绑，免得它继续往页面推颜色
+    func dismissColorPanel() {
+        let p = NSColorPanel.shared
+        p.setTarget(nil)
+        if p.isVisible { p.orderOut(nil) }
+    }
+
+    @objc func colorPicked(_ sender: NSColorPanel) {
+        guard themeName == "custom" else { return }
+        guard let rgb = sender.color.usingColorSpace(.sRGB) else { return }
+        let hex = String(format: "#%02X%02X%02X",
+                         Int(round(rgb.redComponent * 255)),
+                         Int(round(rgb.greenComponent * 255)),
+                         Int(round(rgb.blueComponent * 255)))
+        if hex == customHex { return }
+        customHex = hex
+        UserDefaults.standard.set(hex, forKey: "customColor")
+        customThemeItem?.image = swatchImage(hex)
+        // 只推颜色，不走 applyStyle：那里面带 setLayout/setFont，拖一下就把频谱棍和碎片
+        // 全部重置一遍，拖动过程中整块画面会一直在闪。
+        web.evaluateJavaScript("setCustomColor('\(hex)');")
+    }
+
+    /// 自定义色的深浅决定字晕方向：浅色字配墨晕，深色字配光晕
+    func autoHaloFor(_ hex: String) {
+        guard let c = NSColor(hex: hex)?.usingColorSpace(.sRGB) else { return }
+        let lum = 0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent
+        halo = (lum > 0.5) ? "ink" : "light"
+        UserDefaults.standard.set(halo, forKey: "halo")
+    }
+
+    /// 菜单项前面那颗圆角色块，一眼看出当前自定义色是什么
+    func swatchImage(_ hex: String) -> NSImage {
+        let side: CGFloat = 14
+        let img = NSImage(size: NSSize(width: side, height: side))
+        img.lockFocus()
+        let rect = NSRect(x: 0.5, y: 0.5, width: side - 1, height: side - 1)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4)
+        (NSColor(hex: hex) ?? .white).setFill()
+        path.fill()
+        NSColor(white: 0.5, alpha: 0.5).setStroke()
+        path.lineWidth = 1
+        path.stroke()
+        img.unlockFocus()
+        return img
     }
 
     @objc func setHalo(_ sender: NSMenuItem) {
@@ -979,6 +1082,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func rebuildMenuStates() {
         guard let menu = statusItem.menu else { return }
+        customThemeItem?.image = swatchImage(customHex)
         for item in menu.items {
             if item.title == "双列显示" { item.state = showNext ? .on : .off }
             if item.title == "频谱数据源" {
@@ -1001,10 +1105,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             if let sub = item.submenu {
                 for child in sub.items {
+                    if child.isSeparatorItem { continue }
                     if item.title == "字号" { child.state = (child.tag == Int(fontSize)) ? .on : .off }
                     if item.title == "配色" {
-                        let names = ["ink", "paper", "jade"]
-                        child.state = (names[child.tag] == themeName) ? .on : .off
+                        let names = ["ink", "paper", "jade", "custom"]
+                        if child.tag < names.count {
+                            child.state = (names[child.tag] == themeName) ? .on : .off
+                        }
                     }
                     if item.title == "字晕" {
                         let names = ["none", "ink", "light", "heavy"]
@@ -1192,6 +1299,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       jade:{c1:'rgba(198,244,228,.97)',c2:'rgba(198,244,228,.42)',g:'rgba(198,244,228,.55)',
            s:'rgba(242,255,251,1)',hl:'rgba(214,255,247,.90)'}
     };
+    // ---- 自定义配色：一个基色推五档 ----
+    // 上面三套预设其实是同一个色相、固定比例的明度与透明度衰减：
+    //   青瓷 198,244,228 → 频谱 242,255,251（朝白推 ~70%）  高光 214,255,247（朝白推 ~26%）
+    //   纸色 28,26,24    → 频谱 16,14,12  （朝黑推 ~43%）
+    // 所以自定义不需要五根滑杆，按同一套比例还原即可，不会配出字和频谱打架的脏色。
+    function hex2rgb(h){
+      h=(h||'').trim().replace('#','');
+      if(h.length===3) h=h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+      if(!/^[0-9a-fA-F]{6}$/.test(h)) return null;
+      return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];
+    }
+    // 朝 白/黑 推 k 比例
+    function tint(c,to,k){return c.map(v=>v+(to-v)*k);}
+    // 往「远离中灰」的方向推：浅基色推白，深基色推黑
+    function awayDir(c){return (Math.max(c[0],c[1],c[2])+Math.min(c[0],c[1],c[2]))/2/255>0.35?255:0;}
+    function mkPalette(hex){
+      const c=hex2rgb(hex)||[198,244,228];
+      const to=awayDir(c);
+      // 亮色要多推一点才有「光」的感觉（青瓷实测 ~70%），暗色推到近黑即可（纸色实测 ~45%）
+      const sp=tint(c,to,to===255?0.70:0.45);
+      const rgba=(a,alpha)=>'rgba('+Math.round(a[0])+','+Math.round(a[1])+','+Math.round(a[2])+','+alpha+')';
+      return {
+        c1:rgba(c,'.97'),
+        c2:rgba(c,'.42'),
+        g:rgba(c,to===255?'.50':'.30'),
+        s:rgba(sp,'1'),
+        hl:rgba(tint(c,to,0.26), to===255?'.90':'.50')
+      };
+    }
+    function setCustomColor(hex){
+      themes.custom=mkPalette(hex);
+      if(curTheme==='custom') paint();
+    }
     const halos={
       none:'none',
       ink:'0 0 .03em rgba(0,0,0,.95),0 0 .10em rgba(0,0,0,.80),0 0 .24em rgba(0,0,0,.60),0 0 .46em rgba(0,0,0,.42),0 0 .72em rgba(0,0,0,.20)',
@@ -2046,6 +2186,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     paint();setFont(22);setColumns(true);
     </script></body></html>
     """
+}
+
+// MARK: - 颜色小工具
+
+extension NSColor {
+    /// "#C6F4E4" → sRGB
+    convenience init?(hex: String) {
+        var h = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if h.hasPrefix("#") { h.removeFirst() }
+        if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
+        self.init(srgbRed: CGFloat((v >> 16) & 0xFF) / 255,
+                  green: CGFloat((v >> 8) & 0xFF) / 255,
+                  blue: CGFloat(v & 0xFF) / 255,
+                  alpha: 1)
+    }
 }
 
 // MARK: - 入口
