@@ -163,6 +163,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 排版方式 scan=逐字点亮（默认） reveal=逐词浮现
     var layoutMode: String = "scan"
 
+    // ---- 频谱的能量从哪来 ----
+    // rand：按 120 BPM 生成拍子，不碰任何权限（默认）
+    // audio：Core Audio process tap 读真实响度 —— 需要「系统音频录制」授权，
+    //        这一权限在词卷里唯一的用途就是画那列棍，不录音不落盘。
+    var spectrumMode: String = "rand"
+    let sNames = ["rand", "audio"]
+    let spectrum = SpectrumTap()
+    var lastTapTry = Date.distantPast
+    /// 已经告诉页面的能量来源，避免每拍都往 JS 里塞同一个字符串
+    var energySent = ""
+
     var cache: [String: String] = [:]
     /// 抢跑：先用本地缓存顶上屏，逐字到手再换
     var quickShown = false
@@ -197,6 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let t = UserDefaults.standard.string(forKey: "theme") { themeName = t }
         if let b = UserDefaults.standard.string(forKey: "halo") { halo = b }
         if let l = UserDefaults.standard.string(forKey: "layout"), lNames.contains(l) { layoutMode = l }
+        if let sp = UserDefaults.standard.string(forKey: "spectrum"), sNames.contains(sp) { spectrumMode = sp }
         if let h = UserDefaults.standard.string(forKey: "anchorH"), hNames.contains(h) { anchorH = h }
         if let v = UserDefaults.standard.string(forKey: "anchorV"), vNames.contains(v) { anchorV = v }
 
@@ -291,6 +303,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self = self else { return }
             self.applyStyle()
             self.currentIdx = -1
+            // 真实响度每 ~50ms 来一个 0..1 的数，直接转给页面上的棍列
+            self.spectrum.onLevel = { [weak self] v in
+                self?.web.evaluateJavaScript(String(format: "setLevel(%.3f);", v))
+            }
             self.tick()
         }
     }
@@ -399,7 +415,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         isPlaying ? basePosition + Date().timeIntervalSince(baseAt) : basePosition
     }
 
+    /// 让页面知道现在该用哪套能量：真实音频还没跑起来（没授权 / 刚启动）就用生成的，
+    /// 页面那边两套数据同形，切换不会闪。
+    func syncEnergy() {
+        var want = "rand"
+        if spectrumMode == "audio" {
+            if !spectrum.running, Date().timeIntervalSince(lastTapTry) > 2 {
+                lastTapTry = Date()
+                _ = spectrum.start()
+            }
+            want = spectrum.running ? "audio" : "rand"
+        } else if spectrum.running {
+            spectrum.stop()
+        }
+        if want != energySent {
+            energySent = want
+            dbgLog("energy=\(want) mode=\(spectrumMode) running=\(spectrum.running)")
+            web.evaluateJavaScript("setEnergy('\(want)');")
+        }
+    }
+
     func tick() {
+        syncEnergy()
         guard let np = nowPlaying else { return }
         let pos = estimatedPosition
         // 时钟每拍都推，不分有没有歌词：纯音乐那个频谱要靠它分清「在放」还是「暂停」，
@@ -796,6 +833,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         layItem.submenu = layMenu
         menu.addItem(layItem)
 
+        let specItem = NSMenuItem(title: "频谱数据源", action: nil, keyEquivalent: "")
+        let specMenu = NSMenu()
+        for (idx, pair) in [("生成（无需授权）", "rand"), ("真实音频（读系统声音）", "audio")].enumerated() {
+            let item = NSMenuItem(title: pair.0, action: #selector(setSpectrumMode(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = idx
+            item.state = (spectrumMode == pair.1) ? .on : .off
+            specMenu.addItem(item)
+        }
+        specItem.submenu = specMenu
+        menu.addItem(specItem)
+
         let colsItem = NSMenuItem(title: "双列显示", action: #selector(toggleColumns(_:)), keyEquivalent: "")
         colsItem.target = self
         colsItem.state = showNext ? .on : .off
@@ -866,6 +915,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         applyStyle()
     }
 
+    @objc func setSpectrumMode(_ sender: NSMenuItem) {
+        spectrumMode = sNames[sender.tag]
+        UserDefaults.standard.set(spectrumMode, forKey: "spectrum")
+        rebuildMenuStates()
+        energySent = ""
+        if spectrumMode == "audio" {
+            lastTapTry = Date()
+            if !spectrum.start() { guideAudioPermission() }
+        } else {
+            spectrum.stop()
+        }
+        syncEnergy()
+    }
+
+    /// 授权引导。只在用户主动选了「真实音频」而建 tap 失败时出现一次，不反复弹。
+    /// 开好之后重启程序就生效（macOS 对这类权限按进程缓存）。
+    func guideAudioPermission() {
+        let alert = NSAlert()
+        alert.messageText = "读系统音频需要一次授权"
+        alert.informativeText =
+            "真实音频频谱要读正在播放的声音。这个权限在词卷里只用来算一个响度值、" +
+            "画桌面上那列棍：不录音、不保存、不外传。读不到的时候，频谱会自动退回" +
+            "生成的那套拍子，不会空着。\n\n" +
+            "做法：在「系统设置 › 隐私与安全性 › 屏幕与系统音频录制」里勾上词卷，" +
+            "然后退出并重新打开词卷。"
+        alert.addButton(withTitle: "打开系统设置")
+        alert.addButton(withTitle: "先用生成的")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            let url = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+            if let u = URL(string: url) { NSWorkspace.shared.open(u) }
+        }
+    }
+
     @objc func toggleColumns(_ sender: NSMenuItem) {
         showNext.toggle()
         UserDefaults.standard.set(showNext, forKey: "showNext")
@@ -898,6 +981,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let menu = statusItem.menu else { return }
         for item in menu.items {
             if item.title == "双列显示" { item.state = showNext ? .on : .off }
+            if item.title == "频谱数据源" {
+                for child in item.submenu?.items ?? [] {
+                    if child.action == #selector(setSpectrumMode) {
+                        child.state = (sNames[child.tag] == spectrumMode) ? .on : .off
+                    }
+                }
+            }
             if item.title == "位置" {
                 for child in item.submenu?.items ?? [] {
                     if child.action == #selector(setAnchorH) {
@@ -999,37 +1089,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     body[data-kind="title"] #curDim{color:var(--c1);letter-spacing:.14em;}
     body[data-kind="title"] #w2 .col{font-size:calc(var(--fs,22px) * .62);letter-spacing:.1em;}
     body[data-kind="idle"] .col{opacity:0;}
-    /* ---- 间奏字符流：只在逐词浮现这套里出现，用一串随机字把没有歌词的空档填住 ----
-       形态是一串珠子：贴着窗口底边长出来，头上一颗炸掉，整串往上合拢一格，尾巴再补一颗。 */
-    #restcol{position:absolute;top:var(--pad,40px);right:var(--pad,40px);
-             width:calc(var(--cw,32px) + 2px);height:auto;
-             pointer-events:none;display:none;opacity:0;transition:opacity .45s ease;}
-    body[data-layout="reveal"] #restcol.on{display:block;opacity:1;}
-    /* 珠链是从歌词同一行起手的，再叠着一句 10% 的残影就糊了——这套里让旧句整个退干净 */
+    /* ---- 文字棍列：纯音乐的频谱、间奏的占位，同一副身板 ----
+       12 行，行距 1.16 字，棍从右缘向左长，最长一个字宽。
+       纯音乐时它靠在歌名左边，间奏时它站到歌词那一列——也就是下一句要出现的位置，
+       所以读起来是同一列东西：先是棍，然后被飞上来的字顶掉。 */
+    #spec, #restcol{position:absolute;top:var(--pad,40px);
+          width:calc(var(--fs,22px) * 1.06);height:auto;
+          pointer-events:none;display:none;opacity:0;transition:opacity .45s ease;}
+    #spec{right:calc(var(--pad,40px) + var(--cw,32px) + var(--gap,14px));transition-duration:.50s;}
+    #restcol{right:var(--pad,40px);}
+    #spec.on, #restcol.on{display:block;opacity:1;}
+    /* 间奏的棍列是从歌词同一行起手的，再叠着一句 10% 的残影就糊了——这套里让旧句整个退干净 */
     body[data-layout="reveal"] #cstage.rest .col{opacity:0;}
 
-    /* ---- 纯音乐：文字棍频谱 ----
-       跟珠链同一段高度、同一个节奏：12 行，底下进新的、顶上炸掉，整串往上走。
-       每行的棍用「重右半」U+257A +「重横」U+2501 拼，棍长精确到半格。
-       放在歌名那一列的左边：歌名照旧竖排，频谱从它左手边向左长出去。 */
-    #spec{position:absolute;top:var(--pad,40px);
-          right:calc(var(--pad,40px) + var(--cw,32px) + var(--gap,14px));
-          width:calc(var(--fs,22px) * 1.06);height:auto;
-          pointer-events:none;display:none;opacity:0;transition:opacity .50s ease;}
-    body[data-kind="title"] #spec.on{display:block;opacity:1;}
-    #spec .sb{position:absolute;top:0;right:0;width:100%;text-align:right;white-space:nowrap;
+    #spec .sb, #restcol .sb{position:absolute;top:0;right:0;width:100%;text-align:right;white-space:nowrap;
           display:block;font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;
           font-size:var(--fs,22px);line-height:1;letter-spacing:0;
           color:var(--c1);text-shadow:var(--sh2,none);opacity:.92;}
     /* 棍头那一小截：还是同一个「━」，只是把盒子掐窄、把剩下的裁掉。
        制表符里的「半格线」U+257A/U+2576 在宋体里其实被画成实心方块，接头是个疙瘩，不能用。 */
-    #spec .tip{display:inline-block;height:1em;line-height:1;overflow:hidden;
+    #spec .tip, #restcol .tip{display:inline-block;height:1em;line-height:1;overflow:hidden;
           vertical-align:top;white-space:nowrap;}
-    #restcol .rg{position:absolute;top:0;right:0;width:100%;text-align:right;
-             display:block;font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;
-             font-size:var(--fs,22px);line-height:1;letter-spacing:0;
-             color:var(--c1);text-shadow:var(--sh2,none);opacity:0;
-             will-change:transform,opacity;}
 
     /* ---- 逐词浮现：完全独立的一套，不借三列横移 ----
        只留当前一列：左边那句预览、切句时的整条横移，在这里一律不出现。
@@ -1058,6 +1138,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #ghost .frag{position:absolute;overflow:hidden;
            transform:translate(0,0);opacity:1;
            will-change:transform,opacity;}
+    /* 碎片里的那一小截棍头：克隆出来的 .tip 已经不在 #spec 里了，
+       上面那条 #spec .tip / #restcol .tip 选不中它，样式要在这里再给一次，
+       否则它会按行内盒画成一整根、而且基线位置差几像素，看着像多出一条线。 */
+    #ghost .tip{display:inline-block;height:1em;line-height:1;overflow:hidden;
+           vertical-align:top;white-space:nowrap;}
     #ghost .frag > span{position:absolute;left:0;
            writing-mode:vertical-rl;text-orientation:mixed;
            font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;
@@ -1144,7 +1229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       s.setProperty('--cw',Math.round(px*1.45)+'px');
       s.setProperty('--pad',Math.round(px*1.8)+'px');
       requestAnimationFrame(()=>{ if(kind==='lyrics'){ layoutChars(); measure(); }
-                                  else if(specOn){ specEnd(); specBegin(); } });
+                                  else { specBar.rebuild(); restBar.rebuild(); } });
     }
     function setColumns(on){ w2.style.display = on?'':'none'; }
     // 排版方式：切换时按同一份数据重建，避免残留上一种状态的字形
@@ -1154,8 +1239,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       document.body.dataset.layout=n;
       clearGhost();      // 切换排版时正在退场的碎片不属于任何一套，直接收掉
       finishGlow();      // 扫到一半的光同样作废，别让字停在半暗
-      restEnd();         // 字符流只属于逐词浮现
-      specEnd();         // 频谱也一样，切排版时整层重建
+      restBar.end();     // 棍列重新起算，别停在旧的时刻上
+      specBar.end();
+      if(kind==='title') specBar.begin();   // 纯音乐状态不会重进 render，这里得自己把谱子重新立起来
       if(changed && kind==='lyrics' && lastState){
         lastIdx=-100;
         render(lastState);
@@ -1269,7 +1355,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       glowSet.clear();   // 换句后旧词已不在 DOM 里，光跟着作废
       const chars=Array.from(text);
       charsArr=chars;
-      restPoolAdd(chars);        // 间奏用的随机字就从这个池子里取
       if(wt && wt.length===chars.length){ starts=wt.slice(); }
       else {
         const dur=Math.max(0.6,end-start);
@@ -1463,132 +1548,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       w3.classList.toggle('fade', !!c3 && c3.getBoundingClientRect().height > w3.clientHeight+1);
     }
 
-    // ---- 间奏：字沉下去；逐词浮现这套用一串随机字把空档填住 ----
-    // 取字优先用这首歌已经唱过的字，所以间奏里的碎字看起来不像乱码，仍像这首歌。
-    // 形态照祖玛那样：一串 12 颗珠子贴着底边长出来，头上一颗炸掉，整串往上合拢一格，
-    // 尾巴从屏幕底下再补一颗进来。所以它一直在「流」，不是一列钉死在那儿的字。
-    const restCol=document.getElementById('restcol');
-    const restPool=new Set();
-    const REST_SEATS=12;      // 链子长度：12 颗，大约半屏
-    const REST_STEP=0.46;     // 每隔多久咬掉头上一颗
-    const REST_SLIDE=0.30;    // 整串上移的时长（合拢那一下的手感）
-    let restChain=[], restNext=0, restOn=false, restCell=26;
+    // ---- 文字棍列：纯音乐的频谱、间奏的占位，共用同一副身板 ----
+    // 一条 12 根的竖列：0.46 秒从底部进一根，整串上移一格，顶上那根炸成三段散掉。
+    // 每根棍 = 一颗「━」(U+2501，满 em 宽、首尾相接无缝) 装进窄盒子裁短，
+    // 所以最长一个字宽，精度 1/8 字。制表符里的「半格线」U+257A/U+2576 在宋体里
+    // 被画成实心方块，接在棍头上是个疙瘩，不能用。
+    const BAR_SEATS=12, BAR_STEP=0.46, BAR_SLIDE=0.30, BAR_DASH='━';
 
-    function restPoolAdd(chars){
-      for(const c of chars){
-        const cp=c.codePointAt(0)||0;
-        if(cp>=0x4E00 && cp<=0x9FA5) restPool.add(c);
-      }
+    // 能量的来源。'rand' 是生成的拍子（默认，不需要任何授权）；
+    // 'audio' 由 Swift 侧推真实响度过来——那需要「系统音频录制」授权，
+    // 这一权限在本程序里唯一的用途就是算这个响度、画这列棍，不录音不落盘。
+    let energyMode='rand', audioLevel=0, audioPeak=0, audioAt=0;
+    function setEnergy(m){ energyMode=(m==='audio')?'audio':'rand'; }
+    function setLevel(v){
+      audioLevel=Math.max(0,Math.min(1,+v||0));
+      if(audioLevel>audioPeak) audioPeak=audioLevel;
+      audioAt=performance.now();
     }
-    function pickRestChar(){
-      const pool=restPool.size?Array.from(restPool):['嗯','啊','哦','唔','呀'];
-      const last=restChain.length?restChain[restChain.length-1].ch:'';
-      let c=pool[Math.floor(Math.random()*pool.length)], n=0;
-      while(c===last && n++<8) c=pool[Math.floor(Math.random()*pool.length)];
-      return c;
-    }
-    function restNode(){
-      const el=document.createElement('span');
-      el.className='rg';
-      const ch=pickRestChar();
-      el.textContent=ch;
-      restCol.appendChild(el);
-      restChain.push({el:el,ch:ch});
-      return el;
-    }
-    function restBegin(p){
-      const fs=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs'))||22;
-      restCell=Math.round(fs*1.16);       // 珠子挨着排，不留大空档
-      restCol.style.height=(REST_SEATS*restCell)+'px';
-      restCol.textContent='';
-      restChain=[]; restOn=true;
-      restCol.classList.add('on');
-      for(let k=0;k<REST_SEATS;k++){
-        const el=restNode();
-        el.style.transition='none';
-        el.style.transform='translateY('+(k*restCell)+'px)';
-        el.style.opacity='0.94';
-      }
-      restNext=p+0.22;      // 一进来就先咬掉一颗，让人看到它是在动的
-    }
-    function restEnd(){
-      if(!restOn) return;
-      restOn=false;
-      restCol.classList.remove('on');
-      restCol.textContent='';
-      restChain=[];
-    }
-    function restStep(){
-      // 头上一颗炸开；碎片已经复制出去了，本体立刻让位（不能走淡出过渡，否则和碎片叠成重影）
-      const head=restChain.shift();
-      if(head){
-        burstWord(head.el,0.94);
-        head.el.style.transition='none';
-        head.el.style.opacity='0';
-        head.el.remove();
-      }
-      // 剩下的整串往上合拢一格
-      for(let i=0;i<restChain.length;i++){
-        const el=restChain[i].el;
-        el.style.transition='transform '+REST_SLIDE+'s cubic-bezier(.22,.61,.36,1) .06s';
-        el.style.transform='translateY('+(i*restCell)+'px)';
-      }
-      // 尾巴从屏幕底下补一颗上来
-      const el=restNode();
-      el.style.transition='none';
-      el.style.transform='translateY('+(REST_SEATS*restCell)+'px)';
-      el.style.opacity='0';
-      requestAnimationFrame(()=>{
-        el.style.transition='transform '+REST_SLIDE+'s cubic-bezier(.22,.61,.36,1) .06s,'
-                         +'opacity .24s ease';
-        el.style.transform='translateY('+((REST_SEATS-1)*restCell)+'px)';
-        el.style.opacity='0.94';
-      });
-    }
-    function restTick(p){
-      if(!restOn || p<restNext) return;
-      // 拖进度跳太远：不补播中间那几颗，重新起算
-      if(p-restNext > REST_STEP*4){ restNext=p+REST_STEP; return; }
-      let guard=0;
-      while(p>=restNext && guard++<4){ restStep(); restNext+=REST_STEP; }
-    }
+    // 真数据掉线（权限没给、播放器静音）时不装死，退回生成的那套
+    function audioAlive(){ return energyMode==='audio' && (performance.now()-audioAt)<3000; }
 
-    // ---- 纯音乐：文字棍频谱 ----
-    // 一串 12 根棍，和间奏珠链在同一个竖直带里、同一个节奏往上走：
-    // 底下进一根新的（长度=这一刻的能量），整串上移一格，顶上那根炸掉收场。
-    // 每根棍都是一颗「重横」U+2501（满 em 宽、无接缝），装进窄盒子裁短，
-    // 所以棍长永远不超过一个字宽，精度还能细到 1/8 字。
-    const specEl=document.getElementById('spec');
-    const SPEC_SEATS=12;
-    const SPEC_STEP=0.46;      // 和珠链同拍：0.46 秒进一根
-    const SPEC_SLIDE=0.30;
-    let specChain=[], specNext=0, specOn=false, specCell=26, specT=0, specIdx=0;
-
-    // 0..1 → 棍。一根棍最多一个字宽，所以只有一颗「━」，靠把盒子掐窄来控制长短，
-    // 1/8 字（≈2.75px）一档，短到只剩一截、长到占满一个字。
-    function specPaint(el, v){
-      const q=Math.max(1,Math.min(8,Math.round(1+v*7)));
-      el.textContent='';
-      const tip=document.createElement('span');
-      tip.className='tip';
-      tip.style.width=(q/8)+'em';
-      tip.textContent='━';
-      el.appendChild(tip);
-    }
-    function specLevel(){
-      const sw=0.5+0.5*Math.sin(specT*0.33+1.1);        // 六七秒一次的起伏，像一段乐句
-      const accent=(specIdx%4===0)?0.24:0;              // 每四下一记重音，看出 4/4 的骨架
-      const v=0.14+0.50*sw*(0.55+Math.random()*0.65)+accent+(Math.random()-0.5)*0.10;
-      return Math.max(0.05,Math.min(1,v));
-    }
-    function specNode(v){
-      const el=document.createElement('span');
-      el.className='sb';
-      specPaint(el, v);
-      specEl.appendChild(el);
-      specChain.push({el:el});
-      return el;
-    }
     // 棍是横的，切成三段要顺着长度切（burstWord 是竖着切的，对横棍只能切出一条线）
     function burstBar(el, op){
       const r=el.getBoundingClientRect();
@@ -1624,58 +1603,114 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setTimeout(()=>{ f.remove(); if(g.parentNode && !g.children.length) g.remove(); }, SCATTER+150);
       }
     }
-    function specBegin(){
-      if(specOn) return;
-      const fs=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs'))||22;
-      specCell=Math.round(fs*1.16);
-      specEl.style.height=(SPEC_SEATS*specCell)+'px';
-      specEl.textContent='';
-      specChain=[]; specOn=true; specT=0; specIdx=0;
-      specEl.classList.add('on');
-      // 先铺一列「走过一遍」的痕迹：越靠下越新，长度错开，看起来不是刚启动
-      for(let k=0;k<SPEC_SEATS;k++){
-        const el=specNode(0.18+0.5*Math.random()*(0.5+k/SPEC_SEATS));
-        el.style.transition='none';
-        el.style.transform='translateY('+(k*specCell)+'px)';
-        el.style.opacity='0.92';
+
+    // 一列棍。两处各实例化一份：纯音乐挂在歌名左边，间奏挂在歌词那一列。
+    // 时间轴一律用真实播放位置 p 驱动，所以暂停会冻住、拖进度不会补播一堆。
+    function makeBarCol(el, op){
+      let chain=[], next=0, on=false, cell=26, idx=0, t=0, epoch=0;
+
+      // 0..1 → 棍长。一根最多一个字宽，所以只有一颗「━」，靠把盒子掐窄来控制，
+      // 1/8 字（约 2.75px）一档。
+      function paint(n,v){
+        const q=Math.max(1,Math.min(8,Math.round(1+v*7)));
+        n.textContent='';
+        const tip=document.createElement('span');
+        tip.className='tip';
+        tip.style.width=(q/8)+'em';
+        tip.textContent=BAR_DASH;
+        n.appendChild(tip);
       }
-      specNext=0.30;
-    }
-    function specEnd(){
-      if(!specOn) return;
-      specOn=false;
-      specEl.classList.remove('on');
-      specEl.textContent='';
-      specChain=[];
-    }
-    function specStep(){
-      const head=specChain.shift();
-      if(head){ burstBar(head.el,0.92); head.el.style.transition='none'; head.el.remove(); }
-      for(let i=0;i<specChain.length;i++){
-        const el=specChain[i].el;
-        el.style.transition='transform '+SPEC_SLIDE+'s cubic-bezier(.22,.61,.36,1) .06s';
-        el.style.transform='translateY('+(i*specCell)+'px)';
+      function genLevel(){
+        const sw=0.5+0.5*Math.sin(t*0.33+1.1);        // 六七秒一次的起伏，像一段乐句
+        const accent=(idx%4===0)?0.24:0;              // 每四下一记重音，看出 4/4 的骨架
+        const v=0.14+0.50*sw*(0.55+Math.random()*0.65)+accent+(Math.random()-0.5)*0.10;
+        return Math.max(0.05,Math.min(1,v));
       }
-      const el=specNode(specLevel());
-      specIdx++;
-      el.style.transition='none';
-      el.style.transform='translateY('+(SPEC_SEATS*specCell)+'px)';
-      el.style.opacity='0';
-      requestAnimationFrame(()=>{
-        el.style.transition='transform '+SPEC_SLIDE+'s cubic-bezier(.22,.61,.36,1) .06s,'
-                         +'opacity .24s ease';
-        el.style.transform='translateY('+((SPEC_SEATS-1)*specCell)+'px)';
-        el.style.opacity='0.92';
-      });
+      // 这一格该多长：真音频取「这一段窗口里的峰值」，不然重音会整段被漏掉
+      function take(){
+        if(audioAlive()){
+          const v=Math.max(0.03,audioPeak);
+          audioPeak=audioLevel;
+          return v;
+        }
+        return genLevel();
+      }
+      function node(v){
+        const n=document.createElement('span');
+        n.className='sb';
+        paint(n,v);
+        el.appendChild(n);
+        chain.push(n);
+        return n;
+      }
+      function begin(p){
+        if(on) return;
+        epoch++;
+        cell=Math.round((parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs'))||22)*1.16);
+        el.style.height=(BAR_SEATS*cell)+'px';
+        el.textContent=''; chain=[]; on=true; idx=0; t=0;
+        el.classList.add('on');
+        // 先铺一列。真音频没有历史可查，就用当前响度按位置错开一点，
+        // 读起来是「刚起来」而不是「凭空捏造了一整段过去」。
+        const real=audioAlive(), base=audioPeak||0.5;
+        for(let k=0;k<BAR_SEATS;k++){
+          const v=real ? Math.max(0.05, base*(0.55+0.45*k/(BAR_SEATS-1))) : genLevel();
+          const n=node(v);
+          n.style.transition='none';
+          n.style.transform='translateY('+(k*cell)+'px)';
+          n.style.opacity=op;
+        }
+        next=((typeof p==='number' && isFinite(p))?p:0)+0.22;   // 一进来就先走一格，让人看到它在动
+      }
+      function step(){
+        // 头上一根炸开；碎片已经复制出去了，本体立刻让位（走淡出过渡会和碎片叠成重影）
+        const head=chain.shift();
+        if(head){ burstBar(head,op); head.style.transition='none'; head.remove(); }
+        for(let i=0;i<chain.length;i++){
+          const n=chain[i];
+          n.style.transition='transform '+BAR_SLIDE+'s cubic-bezier(.22,.61,.36,1) .06s';
+          n.style.transform='translateY('+(i*cell)+'px)';
+        }
+        const n=node(take()); idx++; t+=BAR_STEP;
+        n.style.transition='none';
+        n.style.transform='translateY('+(BAR_SEATS*cell)+'px)';
+        n.style.opacity='0';
+        requestAnimationFrame(()=>{
+          n.style.transition='transform '+BAR_SLIDE+'s cubic-bezier(.22,.61,.36,1) .06s,'
+                           +'opacity .24s ease';
+          n.style.transform='translateY('+((BAR_SEATS-1)*cell)+'px)';
+          n.style.opacity=op;
+        });
+      }
+      function tick(p){
+        if(!on || typeof p!=='number' || !isFinite(p)) return;
+        // 拖进度、切歌：落后或超过一格就直接重新起算，不补播中间欠下的那几根
+        if(p<next-BAR_STEP || p-next>BAR_STEP*4){ next=p+BAR_STEP; return; }
+        let guard=0;
+        while(p>=next && guard++<3){ step(); next+=BAR_STEP; }
+      }
+      // 被新句子顶掉：从上往下一排排炸开，越往下越晚，200ms 内收干净
+      function exit(){
+        if(!on) return;
+        on=false;
+        const rows=chain; chain=[];
+        const token=++epoch;
+        rows.forEach((n,i)=>setTimeout(()=>{ burstBar(n,op); n.remove(); }, i*18));
+        setTimeout(()=>{ if(epoch===token){ el.textContent=''; el.classList.remove('on'); } },
+                   rows.length*18+140);
+      }
+      // 立刻收掉（切排版、拖进度这种不该有动画的场合）
+      function end(){
+        epoch++; on=false; chain=[];
+        el.classList.remove('on');
+        el.textContent='';
+      }
+      function rebuild(){ if(on){ end(); begin(0); } }
+      return {begin:begin, tick:tick, exit:exit, end:end, rebuild:rebuild,
+              isOn:function(){ return on; }};
     }
-    function specTick(dt){
-      if(!specOn) return;
-      specT+=dt;
-      if(paused){ specNext=specT+SPEC_STEP; return; }      // 暂停：冻住，不补播
-      if(specT-specNext>SPEC_STEP*3){ specNext=specT+SPEC_STEP; return; }
-      let guard=0;
-      while(specT>=specNext && guard++<3){ specStep(); specNext+=SPEC_STEP; }
-    }
+    const specBar=makeBarCol(document.getElementById('spec'), 0.92);
+    const restBar=makeBarCol(document.getElementById('restcol'), 0.94);
 
     function hideDots(){
       interlude=false;
@@ -1691,20 +1726,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         interlude=on;
         stage.classList.toggle('rest', on);
       }
-      // 逐词浮现这套里，中间那列已经被字符流占住了，三点让开
+      // 逐词浮现这套里，间奏那列站着棍子，三点让开
       dots.classList.toggle('on', on && !reveal);
       if(!on){
         for(const d of dotEls) d.classList.remove('on');
-        restEnd();
+        if(restBar.isOn()) restBar.end();     // exit() 已经在退场的不再打断它
         return;
       }
       const prog=Math.max(0,Math.min(1,(p-t1)/Math.max(0.1,span)));
       const lit=Math.min(3, 1+Math.floor(prog*3));
       for(let i=0;i<dotEls.length;i++) dotEls[i].classList.toggle('on', i<lit);
       if(reveal){
-        if(!restOn) restBegin(p);
-        restTick(p);
-      } else restEnd();
+        if(!restBar.isOn()) restBar.begin(p);
+        restBar.tick(p);      // 只靠真实播放位置推进，暂停就冻住
+      } else restBar.end();
     }
 
     // ---- 换句：整条带子右移一格，最右那列滑出窗口并淡掉 ----
@@ -1727,7 +1762,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     function applySlots(s){
       buildLine(s.cur||'', s.t0||0, s.t1||0, s.wt);
-      if(s.next) restPoolAdd(Array.from(s.next));   // 下一句的字先收进间奏用的池子
       setText(w2, s.next); setText(w3, s.next2);
       layoutChars(); measure(); setRiseVector();
       paintAt(nowPos()); paintScroll(nowPos());
@@ -1735,7 +1769,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     function placeNow(s){
       stopSlide();
       clearGhost();      // 拖进度、切歌：正在散的碎片一律清掉，不留残影
-      restEnd();         // 间奏字符流重新起算，免得停在旧的时刻上
+      restBar.end();     // 间奏的棍列重新起算，免得停在旧的时刻上
       hideDots();
       applySlots(s);
     }
@@ -1908,16 +1942,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       lastState=s;
       const k=s.kind||'idle';
       if(k!=='lyrics'){
+        const changed=(kind!==k);
         kind=k; document.body.dataset.kind=kind;
         starts=[]; toks=[]; tops=[]; heights=[]; charsArr=[]; totalH=0; overflow=0; hotIdx=-1;
         lastIdx=-100;
         dimEl.textContent=s.cur||''; litEl.textContent='';
         stopSlide();
-        clearGhost();
-        finishGlow();
-        restEnd();
-        // 没有歌词的纯音乐：换成文字棍频谱；其余非歌词状态一律收掉
-        if(k==='title') specBegin(); else specEnd();
+        // 纯音乐状态 Swift 每拍都推一次 render，这里不能每来一次就把浮层清掉，
+        // 否则棍子炸出来的碎片活不过 125ms
+        if(changed){ clearGhost(); finishGlow(); restBar.end(); }
+        // 没有歌词的纯音乐：换成文字棍频谱；其余非歌词状态连退场一起收掉
+        if(k==='title') specBar.begin(); else specBar.exit();
         setText(w2, s.next); setText(w3, '');
         stage.style.transform='translateY(0)';
         w1.classList.remove('fade'); w2.classList.remove('fade'); w3.classList.remove('fade');
@@ -1925,7 +1960,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return;
       }
       kind='lyrics'; document.body.dataset.kind='lyrics';
-      specEnd();
+      specBar.exit();      // 歌词一起来，纯音乐那列棍整列炸掉
+      restBar.exit();      // 上一段间奏的棍子被新句子顶掉，从上往下一排排散
+
       t0=s.t0||0; t1=s.t1||t0+6; nextT0=s.nextT0||t1+1;
       const idx=(typeof s.idx==='number')?s.idx:-1;
       const cont=(idx>=0 && lastIdx>=0 && idx===lastIdx+1);
@@ -1953,13 +1990,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }catch(e){ return 'ERR '+e.message }
     }
 
-    var specLast=0;
     (function loop(){
-      const tms=performance.now();
-      const dt=specLast?Math.min(0.10,(tms-specLast)/1000):0;
-      specLast=tms;
-      if(specOn) specTick(dt);
-      if(kind==='lyrics' && !paused){ const p=nowPos(); paintAt(p); paintScroll(p); updateRest(p); }
+      const p=nowPos();
+      if(specBar.isOn()) specBar.tick(p);       // 纯音乐：也吃真实播放位置，暂停即冻住
+      if(kind==='lyrics' && !paused){ paintAt(p); paintScroll(p); updateRest(p); }
       requestAnimationFrame(loop);
     })();
 

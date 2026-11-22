@@ -9,8 +9,9 @@ LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-swiftc -O src/main.swift src/AppleLyrics.swift src/NeteaseYRC.swift -o "$APP/Contents/MacOS/CiJuan" \
-    -framework Cocoa -framework WebKit
+swiftc -O src/main.swift src/AppleLyrics.swift src/NeteaseYRC.swift src/SpectrumTap.swift \
+    -o "$APP/Contents/MacOS/CiJuan" \
+    -framework Cocoa -framework WebKit -framework CoreAudio -framework Accelerate
 
 cp src/Info.plist "$APP/Contents/Info.plist"
 cp src/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
