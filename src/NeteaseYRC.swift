@@ -11,7 +11,7 @@ private let neHeaders: [String: String] = [
 ]
 
 /// 同步 GET：只在歌词队列上调用，不阻塞主线程
-func neGet(_ urlString: String, timeout: TimeInterval = 8) -> Data? {
+func neGet(_ urlString: String, timeout: TimeInterval = 3.5) -> Data? {
     guard let url = URL(string: urlString) else { return nil }
     var req = URLRequest(url: url)
     req.timeoutInterval = timeout

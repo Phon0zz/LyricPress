@@ -94,7 +94,7 @@ let browserUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605
 func getJSON(_ urlString: String, headers: [String: String] = [:], done: @escaping (Any?) -> Void) {
     guard let url = URL(string: urlString) else { done(nil); return }
     var req = URLRequest(url: url)
-    req.timeoutInterval = 12
+    req.timeoutInterval = 5
     req.setValue("CiJuan/1.0 (personal lyrics viewer)", forHTTPHeaderField: "User-Agent")
     for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
     URLSession.shared.dataTask(with: req) { data, _, _ in
@@ -106,21 +106,15 @@ func getJSON(_ urlString: String, headers: [String: String] = [:], done: @escapi
 
 // MARK: - 调试（只有存在 /tmp/cijuan-debug 时才写日志）
 
-let dbgLock = NSLock()
 func dbgLog(_ s: String) {
     guard FileManager.default.fileExists(atPath: "/tmp/cijuan-debug") else { return }
     let path = "/tmp/cijuan-src.log"
     let line = "\(Int(Date().timeIntervalSince1970)) \(s)\n"
-    guard let data = line.data(using: .utf8) else { return }
-    dbgLock.lock()
-    defer { dbgLock.unlock() }
-    if !FileManager.default.fileExists(atPath: path) {
-        FileManager.default.createFile(atPath: path, contents: nil)
-    }
-    if let h = FileHandle(forWritingAtPath: path) {
-        h.seekToEndOfFile()
-        h.write(data)
-        try? h.close()
+    let bytes = Array(line.utf8)
+    let fd = open(path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+    if fd >= 0 {
+        _ = bytes.withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count) }
+        close(fd)
     }
 }
 
@@ -165,6 +159,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var halo: String = "ink"
 
     var cache: [String: String] = [:]
+    /// 抢跑：先用本地缓存顶上屏，逐字到手再换
+    var quickShown = false
+    var quickKey = ""
 
     /// 歌词查找放在独立队列，免得等待缓存写入时把采样也堵住
     let lyricQueue = DispatchQueue(label: "local.xu.cijuan.lyrics")
@@ -405,6 +402,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lines = []
         currentIdx = -1
         wordTimingActive = false
+        quickShown = false
+        quickKey = ""
+
+        // 抢跑：本地缓存里有这首的整行歌词就先上屏，别让前奏干等着
+        if let cached = cache[key] {
+            let lrc = parseLRC(cached)
+            if lrc.count >= 3 {
+                quickShown = true
+                quickKey = key
+                lines = lrc
+                currentIdx = -1
+                wordTimingActive = lrc.contains { !$0.wt.isEmpty }
+                dbgLog("quick \(np.title) lines=\(lrc.count)")
+                tick()
+            }
+        }
 
         // 开播瞬间 Music 往往还没把歌词缓存写完，隔一会儿回来补几次
         for delay in [2.0, 5.0, 11.0, 22.0] {
@@ -489,11 +502,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let set = tryApple(np, key: key) { return set }
 
-        // 开播瞬间 Music 可能还没把歌词写完，等一下再看一次
-        Thread.sleep(forTimeInterval: 1.2)
-        appleEntries = scanAppleIndex()
-        appleIndexAt = Date()
-        if let set = tryApple(np, key: key) { return set }
+        // 不再原地等 Music 写缓存：开播瞬间十有八九还没写完，阻塞在这里
+        // 只会让前奏空着。交给 2/5/11/22 秒的补抓兜底。
         dbgLog("miss \(np.title) / \(np.artist) idx=\(appleEntries.count)")
         return nil
     }
@@ -542,6 +552,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let cached = cache[key] {
             let lrc = parseLRC(cached)
             if !lrc.isEmpty {
+                // 抢跑已经把同一份摆上去了，又没拿到更准的行边界，就别重建
+                if quickShown, quickKey == key, appleLine == nil {
+                    dbgLog("skip quick-same \(np.title)")
+                    return
+                }
                 adopt(lrc: lrc, raw: nil, key: key, appleLine: appleLine, np: np)
                 return
             }
@@ -555,7 +570,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self = self, self.lastKey == key else { return }
             let lrc = raw.map { parseLRC($0) } ?? []
             if lrc.isEmpty && appleLine == nil {
-                self.push(cur: np.title, next: np.artist, kind: "title")
+                // 网络也没抓到，就别把已经抢跑出来的歌词顶成歌名
+                if !self.quickShown {
+                    self.push(cur: np.title, next: np.artist, kind: "title")
+                }
                 return
             }
             self.adopt(lrc: lrc, raw: raw, key: key, appleLine: appleLine, np: np)
@@ -581,6 +599,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             currentIdx = -1
             tick()
         } else if let appleLine = appleLine {
+            // 屏幕上已经是这一份 Apple 行级了，别再拆了重建
+            if lines.count == appleLine.lines.count,
+               lines.first?.text == appleLine.lines.first?.text,
+               lines.last?.text == appleLine.lines.last?.text {
+                return
+            }
             applyApple(appleLine)
         }
     }
