@@ -409,10 +409,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if idx != currentIdx {
             currentIdx = idx
             let cur = lines[idx]
+            let prev = idx > 0 ? lines[idx - 1].text : ""
             let next = idx + 1 < lines.count ? lines[idx + 1].text : ""
+            let next2 = idx + 2 < lines.count ? lines[idx + 2].text : ""
             let fallback = idx + 1 < lines.count ? lines[idx + 1].time : cur.time + 8
             let t1 = cur.endTime > cur.time ? cur.endTime : fallback
-            push(cur: cur.text, next: next, kind: "lyrics", t0: cur.time, t1: t1, wt: cur.wt)
+            let nextT0 = idx + 1 < lines.count ? lines[idx + 1].time : t1 + 1
+            push(prev: prev, cur: cur.text, next: next, next2: next2,
+                 kind: "lyrics", idx: idx, t0: cur.time, t1: t1,
+                 nextT0: nextT0, wt: cur.wt)
         }
         // 每拍把时钟推给页面，让染色和滚动跟得上；带上播放状态，暂停时页面才能冻结
         web.evaluateJavaScript("setClock(\(pos), \(isPlaying ? "true" : "false"));")
@@ -425,11 +430,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func push(cur: String, next: String, kind: String,
-              t0: Double = 0, t1: Double = 0, wt: [Double] = []) {
+    /// 页面需要「上一句/当前/下一句/再下一句」四条，vier 列常驻才能做出整条滚动的效果
+    func push(prev: String = "", cur: String, next: String, next2: String = "",
+              kind: String, idx: Int = -1,
+              t0: Double = 0, t1: Double = 0, nextT0: Double = 0, wt: [Double] = []) {
         let payload: [String: Any] = [
-            "cur": cur, "next": next, "kind": kind,
-            "t0": t0, "t1": t1, "wt": wt
+            "prev": prev, "cur": cur, "next": next, "next2": next2,
+            "kind": kind, "idx": idx,
+            "t0": t0, "t1": t1, "nextT0": nextT0, "wt": wt
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload),
               let json = String(data: data, encoding: .utf8) else { return }
@@ -477,9 +485,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // 先问 Apple 自己的 TTML，没有再问网易云的逐字
+        dbgLog("enqueue resolve \(np.title)")
         lyricQueue.async { [weak self] in
             guard let self = self else { return }
+            dbgLog("start resolve \(np.title)")
             let picked = self.resolveLyrics(np)
+            dbgLog("done resolve \(np.title)")
             DispatchQueue.main.async {
                 guard self.lastKey == key else { return }
                 self.applyResolved(picked, np: np, key: key)
@@ -896,9 +907,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     <!doctype html><html><head><meta charset="utf-8"><style>
     html,body{margin:0;padding:0;background:transparent;overflow:hidden;}
     *{-webkit-user-select:none;user-select:none;cursor:default;}
-    #wrap{display:flex;flex-direction:row;justify-content:flex-end;align-items:stretch;
-          gap:var(--gap,14px);height:100vh;padding:var(--pad,40px);box-sizing:border-box;}
+    #wrap{position:relative;height:100vh;padding:var(--pad,40px);box-sizing:border-box;overflow:hidden;}
+    /* 三列排在一条带上，只露出右边两列。切句时整条右移一格：
+       最右那列（刚唱完的）滑出窗口右缘并淡掉，下一句从左边补进主位。 */
+    #strip{position:absolute;top:var(--pad,40px);right:var(--pad,40px);
+           height:calc(100vh - var(--pad,40px) * 2);
+           display:flex;flex-direction:row;gap:var(--gap,14px);
+           transform:translateX(0);will-change:transform;}
     .colwrap{position:relative;height:100%;flex:0 0 auto;width:var(--cw,32px);}
+    /* 左边第三列是为了「从左侧滑入」预置的，静止时它有一角还压在窗口左内边距里，
+       露出来就成了「凭空多出一句」。所以平时整列隐形，滑动时再随位移淡入。
+       用关键帧而不是过渡：关键帧的起点是固定的，不依赖前一帧的计算值。 */
+    #w3{opacity:0;}
+    #w3.in{animation:w3in 340ms ease-out both;}
+    @keyframes w3in{from{opacity:0}to{opacity:1}}
     .stage{position:absolute;top:0;right:0;width:var(--cw,32px);will-change:transform;
            display:flex;flex-direction:row;justify-content:flex-end;align-items:flex-start;}
     /* mixed：汉字正立，拉丁字母整词侧躺，不会被拆成一竖列字母 */
@@ -923,15 +945,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     .colwrap.fade{-webkit-mask-image:linear-gradient(to bottom,
         rgba(0,0,0,0) 0%,rgba(0,0,0,.35) 3%,rgba(0,0,0,.86) 12%,#000 26%,#000 100%);
         -webkit-mask-size:600% 100%;-webkit-mask-position:50% 0;-webkit-mask-repeat:no-repeat;}
-    body[data-kind="title"] #curDim{color:var(--c1);letter-spacing:.14em;}    body[data-kind="title"] #next{font-size:calc(var(--fs,22px) * .62);letter-spacing:.1em;}
+    /* 间奏：字沉下去，中间三颗点按进度点亮 */
+    #cstage.rest .col{opacity:.10;}
+    .dots{position:absolute;top:50%;right:calc(var(--pad,40px) + var(--cw,32px) / 2);
+          transform:translate(50%,-50%);pointer-events:none;
+          display:flex;flex-direction:column;align-items:center;
+          gap:calc(var(--fs,22px) * .30);opacity:0;transition:opacity .45s ease;}
+    .dots.on{opacity:1;}
+    .dots i{width:calc(var(--fs,22px) * .17);height:calc(var(--fs,22px) * .17);
+            border-radius:50%;background:var(--c2);
+            transition:background .4s ease,box-shadow .4s ease;}
+    .dots i.on{background:var(--c1);box-shadow:0 0 .34em var(--glow);}
+    body[data-kind="title"] #curDim{color:var(--c1);letter-spacing:.14em;}
+    body[data-kind="title"] #w2 .col{font-size:calc(var(--fs,22px) * .62);letter-spacing:.1em;}
     body[data-kind="idle"] .col{opacity:0;}
     </style></head><body data-kind="idle">
     <div id="wrap">
-      <div class="colwrap" id="nw"><div class="stage"><div class="col dim" id="next"></div></div></div>
-      <div class="colwrap" id="cw"><div class="stage" id="cstage">
-        <div class="col dim" id="curDim"></div>
-        <div class="col lit" id="curLit"></div>
-      </div></div>
+      <div id="strip">
+        <div class="colwrap" id="w3"><div class="stage"><div class="col dim"></div></div></div>
+        <div class="colwrap" id="w2"><div class="stage"><div class="col dim"></div></div></div>
+        <div class="colwrap" id="w1"><div class="stage" id="cstage">
+          <div class="col dim" id="curDim"></div>
+          <div class="col lit" id="curLit"></div>
+        </div></div>
+      </div>
+      <div class="dots" id="dots"><i></i><i></i><i></i></div>
     </div>
     <script>window.__err=[];window.onerror=function(m,src,l,c){window.__err.push(m+' @'+l+':'+c);};</script>
     <script>
@@ -953,9 +991,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       light:'0 0 .12em rgba(255,255,255,.55)'
     };
     const dimEl=document.getElementById('curDim'), litEl=document.getElementById('curLit');
-    const nextEl=document.getElementById('next');
-    const curWrap=document.getElementById('cw'), nextWrap=document.getElementById('nw');
     const stage=document.getElementById('cstage');
+    const strip=document.getElementById('strip');
+    const w1=document.getElementById('w1'), w2=document.getElementById('w2'), w3=document.getElementById('w3');
+    const dots=document.getElementById('dots');
+    const dotEls=dots?Array.from(dots.children):[];
     let curTheme='ink', curHalo='ink';
     function paint(){
       const t=themes[curTheme]||themes.ink;
@@ -976,7 +1016,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       s.setProperty('--pad',Math.round(px*1.8)+'px');
       requestAnimationFrame(()=>{ if(kind==='lyrics'){ layoutChars(); measure(); } });
     }
-    function setColumns(on){ nextWrap.style.display = on?'':'none'; }
+    function setColumns(on){ w2.style.display = on?'':'none'; }
+    function pxVar(n){ return parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n))||0; }
+    function setText(el, text){
+      const c=el.querySelector('.col');
+      if(c) c.textContent=text||'';
+    }
 
     // 时钟：Swift 每 0.12 秒推一次，页面自己插值补帧
     // 暂停时必须彻底冻结：否则页面还在往前跑，每 0.12 秒又被拉回同步值，
@@ -987,7 +1032,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       if(playing===false){
         paused=true;
         syncPos=p; syncAt=performance.now();
-        if(kind==='lyrics'){ paintAt(p); paintScroll(p); }
+        if(kind==='lyrics'){ paintAt(p); paintScroll(p); updateRest(p); }
         return;
       }
       paused=false;
@@ -1000,8 +1045,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     function nowPos(){ return paused ? syncPos : syncPos + (performance.now()-syncAt)/1000; }
 
-    let starts=[], toks=[], tops=[], heights=[], kind='idle', t0=0, t1=0;
-    let totalH=0, overflow=0, hotIdx=-1;
+    let starts=[], toks=[], tops=[], heights=[], kind='idle', t0=0, t1=0, nextT0=0;
+    let totalH=0, overflow=0, hotIdx=-1, interlude=false;
 
     // 一句话拆成三种单元：汉字一字，英文整词，空格只占位
     function tokenize(chars){
@@ -1116,31 +1161,106 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     function measure(){
-      overflow=Math.max(0, totalH - curWrap.clientHeight);
-      curWrap.classList.toggle('fade', overflow>1);
-      nextWrap.classList.toggle('fade',
-        nextEl.getBoundingClientRect().height > nextWrap.clientHeight+1);
+      overflow=Math.max(0, totalH - w1.clientHeight);
+      w1.classList.toggle('fade', overflow>1);
+      const c2=w2.querySelector('.col'), c3=w3.querySelector('.col');
+      w2.classList.toggle('fade', !!c2 && c2.getBoundingClientRect().height > w2.clientHeight+1);
+      w3.classList.toggle('fade', !!c3 && c3.getBoundingClientRect().height > w3.clientHeight+1);
+    }
+
+    // ---- 间奏：字沉下去，三颗点按进度点亮 ----
+    function hideDots(){
+      interlude=false;
+      stage.classList.remove('rest');
+      dots.classList.remove('on');
+      for(const d of dotEls) d.classList.remove('on');
+    }
+    function updateRest(p){
+      const span=nextT0-t1;
+      const on=(span>=2.2) && p>t1-0.02;
+      if(on!==interlude){
+        interlude=on;
+        stage.classList.toggle('rest', on);
+        dots.classList.toggle('on', on);
+        if(!on) for(const d of dotEls) d.classList.remove('on');
+      }
+      if(!on) return;
+      const prog=Math.max(0,Math.min(1,(p-t1)/Math.max(0.1,span)));
+      const lit=Math.min(3, 1+Math.floor(prog*3));
+      for(let i=0;i<dotEls.length;i++) dotEls[i].classList.toggle('on', i<lit);
+    }
+
+    // ---- 换句：整条带子右移一格，最右那列滑出窗口并淡掉 ----
+    let slideTimer=0, pending=null, lastIdx=-100;
+    const SLIDE=380;
+
+    function resetStrip(){
+      strip.style.transition='none';
+      strip.style.transform='translateX(0)';
+      stage.style.transition='none';
+      stage.style.opacity='1';
+      // 第三列回到「还没进场」的状态：撤掉动画，立刻归零，不留淡出尾巴
+      w3.classList.remove('in');
+      w3.style.opacity='0';
+    }
+    function stopSlide(){
+      if(slideTimer){ clearTimeout(slideTimer); slideTimer=0; }
+      resetStrip();
+    }
+    function applySlots(s){
+      buildLine(s.cur||'', s.t0||0, s.t1||0, s.wt);
+      setText(w2, s.next); setText(w3, s.next2);
+      layoutChars(); measure();
+      paintAt(nowPos()); paintScroll(nowPos());
+    }
+    function placeNow(s){
+      stopSlide();
+      hideDots();
+      applySlots(s);
+    }
+    function slideTo(s){
+      pending=s;
+      if(slideTimer){ clearTimeout(slideTimer); slideTimer=0; }
+      resetStrip();
+      void strip.offsetHeight;
+      void w3.offsetWidth;   // 单独摸一下第三列，保证「撤掉动画」这一步已生效，淡入才会从头播
+      const step=pxVar('--cw')+pxVar('--gap');
+      strip.style.transition='transform '+SLIDE+'ms cubic-bezier(.22,.61,.36,1)';
+      strip.style.transform='translateX('+step.toFixed(1)+'px)';
+      stage.style.transition='opacity '+SLIDE+'ms ease';
+      stage.style.opacity='0';
+      // 第三列跟着位移一起淡入，看起来是从窗口左外滑进来的，而不是早就在那儿等着
+      w3.classList.add('in');
+      hideDots();
+      slideTimer=setTimeout(()=>{
+        slideTimer=0;
+        // 归位和换内容必须同一帧做完，否则会看见跳一下
+        resetStrip();
+        const q=pending||s;
+        applySlots(q);
+      }, SLIDE+10);
     }
 
     function render(s){
-      kind=s.kind||'idle';
-      document.body.dataset.kind=kind;
-      if(kind==='lyrics'){
-        t0=s.t0||0; t1=s.t1||t0+6;
-        buildLine(s.cur||'',t0,t1,s.wt);
-        nextEl.textContent=s.next||'';
-        requestAnimationFrame(()=>{
-          layoutChars(); measure();
-          paintAt(nowPos()); paintScroll(nowPos());
-        });
-      }else{
+      const k=s.kind||'idle';
+      if(k!=='lyrics'){
+        kind=k; document.body.dataset.kind=kind;
         starts=[]; toks=[]; tops=[]; heights=[]; totalH=0; overflow=0; hotIdx=-1;
+        lastIdx=-100;
         dimEl.textContent=s.cur||''; litEl.textContent='';
-        nextEl.textContent=s.next||'';
+        stopSlide();
+        setText(w2, s.next); setText(w3, '');
         stage.style.transform='translateY(0)';
-        curWrap.classList.remove('fade');
-        nextWrap.classList.remove('fade');
+        w1.classList.remove('fade'); w2.classList.remove('fade'); w3.classList.remove('fade');
+        hideDots();
+        return;
       }
+      kind='lyrics'; document.body.dataset.kind='lyrics';
+      t0=s.t0||0; t1=s.t1||t0+6; nextT0=s.nextT0||t1+1;
+      const idx=(typeof s.idx==='number')?s.idx:-1;
+      const cont=(idx>=0 && lastIdx>=0 && idx===lastIdx+1);
+      lastIdx=idx;
+      if(cont) slideTo(s); else placeNow(s);
     }
 
     function dbgProbe(){
@@ -1164,7 +1284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     (function loop(){
-      if(kind==='lyrics' && !paused){ const p=nowPos(); paintAt(p); paintScroll(p); }
+      if(kind==='lyrics' && !paused){ const p=nowPos(); paintAt(p); paintScroll(p); updateRest(p); }
       requestAnimationFrame(loop);
     })();
 
