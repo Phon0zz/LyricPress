@@ -1098,7 +1098,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           pointer-events:none;display:none;opacity:0;transition:opacity .45s ease;}
     #spec{right:calc(var(--pad,40px) + var(--cw,32px) + var(--gap,14px));transition-duration:.50s;}
     #restcol{right:var(--pad,40px);}
-    #spec.on, #restcol.on{display:block;opacity:1;}
+    /* 这两列棍只属于「逐词浮现」。逐字点亮那套原样不动——那边纯音乐照旧只显示歌名与歌手。 */
+    body[data-layout="reveal"] #spec.on,
+    body[data-layout="reveal"] #restcol.on{display:block;opacity:1;}
     /* 间奏的棍列是从歌词同一行起手的，再叠着一句 10% 的残影就糊了——这套里让旧句整个退干净 */
     body[data-layout="reveal"] #cstage.rest .col{opacity:0;}
 
@@ -1241,7 +1243,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       finishGlow();      // 扫到一半的光同样作废，别让字停在半暗
       restBar.end();     // 棍列重新起算，别停在旧的时刻上
       specBar.end();
-      if(kind==='title') specBar.begin();   // 纯音乐状态不会重进 render，这里得自己把谱子重新立起来
+      // 纯音乐状态不会重进 render，切回逐词浮现时得自己把谱子重新立起来
+      if(kind==='title' && n==='reveal') specBar.begin();
       if(changed && kind==='lyrics' && lastState){
         lastIdx=-100;
         render(lastState);
@@ -1951,8 +1954,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 纯音乐状态 Swift 每拍都推一次 render，这里不能每来一次就把浮层清掉，
         // 否则棍子炸出来的碎片活不过 125ms
         if(changed){ clearGhost(); finishGlow(); restBar.end(); }
-        // 没有歌词的纯音乐：换成文字棍频谱；其余非歌词状态连退场一起收掉
-        if(k==='title') specBar.begin(); else specBar.exit();
+        // 没有歌词的纯音乐：逐词浮现这套里换成文字棍频谱；其余状态、以及逐字点亮那套，一律收掉
+        if(k==='title' && layoutMode==='reveal') specBar.begin(); else specBar.exit();
         setText(w2, s.next); setText(w3, '');
         stage.style.transform='translateY(0)';
         w1.classList.remove('fade'); w2.classList.remove('fade'); w3.classList.remove('fade');
