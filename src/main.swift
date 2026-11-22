@@ -401,11 +401,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func tick() {
         guard let np = nowPlaying else { return }
+        let pos = estimatedPosition
+        // 时钟每拍都推，不分有没有歌词：纯音乐那个频谱要靠它分清「在放」还是「暂停」，
+        // 以前这一句在下面的提前 return 之后，所以 title 状态永远收不到播放状态。
+        web.evaluateJavaScript("setClock(\(pos), \(isPlaying ? "true" : "false"));")
         if lines.isEmpty {
             push(cur: np.title, next: np.artist, kind: "title")
             return
         }
-        let pos = estimatedPosition
         var idx = 0
         for (i, line) in lines.enumerated() {
             if line.time <= pos + 0.05 { idx = i } else { break }
@@ -423,8 +426,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                  kind: "lyrics", idx: idx, t0: cur.time, t1: t1,
                  nextT0: nextT0, wt: cur.wt)
         }
-        // 每拍把时钟推给页面，让染色和滚动跟得上；带上播放状态，暂停时页面才能冻结
-        web.evaluateJavaScript("setClock(\(pos), \(isPlaying ? "true" : "false"));")
 
         dbgTick += 1
         if dbgTick % 25 == 0 {
@@ -1006,6 +1007,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     body[data-layout="reveal"] #restcol.on{display:block;opacity:1;}
     /* 珠链是从歌词同一行起手的，再叠着一句 10% 的残影就糊了——这套里让旧句整个退干净 */
     body[data-layout="reveal"] #cstage.rest .col{opacity:0;}
+
+    /* ---- 纯音乐：文字棍频谱 ----
+       跟珠链同一段高度（顶 40，12 行、同款行距），每行是一串全角破折号。
+       宋体里「—」满 em 宽、首尾相接，连起来就是一根实心棍，棍长就是能量。
+       放在歌名那一列的左边：歌名照旧竖排，频谱从它左手边向左长出去。 */
+    #spec{position:absolute;top:var(--pad,40px);
+          right:calc(var(--pad,40px) + var(--cw,32px) + var(--gap,14px));
+          width:calc(var(--fs,22px) * 8.2);height:auto;
+          pointer-events:none;display:none;opacity:0;transition:opacity .50s ease;}
+    body[data-kind="title"] #spec.on{display:block;opacity:1;}
+    #spec .sb{position:absolute;right:0;width:100%;text-align:right;white-space:nowrap;
+          display:block;font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;
+          font-size:var(--fs,22px);line-height:1;letter-spacing:0;
+          color:var(--c1);text-shadow:var(--sh2,none);opacity:.92;}
     #restcol .rg{position:absolute;top:0;right:0;width:100%;text-align:right;
              display:block;font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;
              font-size:var(--fs,22px);line-height:1;letter-spacing:0;
@@ -1074,6 +1089,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       </div>
       <div class="dots" id="dots"><i></i><i></i><i></i></div>
       <div id="restcol"></div>
+      <div id="spec"></div>
     </div>
     <script>window.__err=[];window.onerror=function(m,src,l,c){window.__err.push(m+' @'+l+':'+c);};</script>
     <script>
@@ -1123,7 +1139,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       s.setProperty('--gap',Math.round(px*0.62)+'px');
       s.setProperty('--cw',Math.round(px*1.45)+'px');
       s.setProperty('--pad',Math.round(px*1.8)+'px');
-      requestAnimationFrame(()=>{ if(kind==='lyrics'){ layoutChars(); measure(); } });
+      requestAnimationFrame(()=>{ if(kind==='lyrics'){ layoutChars(); measure(); }
+                                  else if(specOn){ specEnd(); specBegin(); } });
     }
     function setColumns(on){ w2.style.display = on?'':'none'; }
     // 排版方式：切换时按同一份数据重建，避免残留上一种状态的字形
@@ -1134,6 +1151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       clearGhost();      // 切换排版时正在退场的碎片不属于任何一套，直接收掉
       finishGlow();      // 扫到一半的光同样作废，别让字停在半暗
       restEnd();         // 字符流只属于逐词浮现
+      specEnd();         // 频谱也一样，切排版时整层重建
       if(changed && kind==='lyrics' && lastState){
         lastIdx=-100;
         render(lastState);
@@ -1531,6 +1549,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       while(p>=restNext && guard++<4){ restStep(); restNext+=REST_STEP; }
     }
 
+    // ---- 纯音乐：文字棍频谱 ----
+    // 长度跟珠链一样（顶 40 起、12 行、同款行距），每行是一串全角破折号。
+    // 能量是生成的，不读音频：120 BPM 的拍子打骨架，每行独立的相位差让它像谱图不像一排随机柱，
+    // 冲上去是瞬间的、退下来慢慢回，就是 VU 表那个手感。
+    const specEl=document.getElementById('spec');
+    const SPEC_ROWS=12;
+    let specBars=[], specW=[], specLv=[], specOn=false, specCell=26, specT=0, specAcc=0;
+
+    function specBegin(){
+      if(specOn) return;
+      const fs=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs'))||22;
+      specCell=Math.round(fs*1.16);
+      specEl.style.height=(SPEC_ROWS*specCell)+'px';
+      specEl.textContent='';
+      specBars=[]; specW=[]; specLv=[];
+      for(let i=0;i<SPEC_ROWS;i++){
+        const b=document.createElement('span');
+        b.className='sb';
+        b.style.top=(i*specCell)+'px';
+        b.textContent='━';          // U+2501：制表符里的粗横线，首尾相接没有缝
+        b._n=1;
+        specEl.appendChild(b);
+        specBars.push(b);
+        specLv.push(0.12);
+        // 中间高两头低：包络像频谱，不像一排一样长的柱子
+        specW.push(0.46+0.54*Math.sin(Math.PI*(i+0.5)/SPEC_ROWS));
+      }
+      specOn=true; specT=0; specAcc=0;
+      specEl.classList.add('on');
+    }
+    function specEnd(){
+      if(!specOn) return;
+      specOn=false;
+      specEl.classList.remove('on');
+      specEl.textContent='';
+      specBars=[]; specW=[]; specLv=[];
+    }
+    function specTick(dt){
+      if(!specOn) return;
+      specT+=dt;
+      specAcc+=dt;
+      if(specAcc<0.05) return;         // 20 帧/秒就够，不必跟着 60 帧改 DOM
+      const step=specAcc; specAcc=0;
+      const pulse=Math.exp(-((specT%0.5)/0.5)*7);   // 120 BPM，每拍一记快衰减的重音
+      for(let i=0;i<SPEC_ROWS;i++){
+        const w=specW[i];
+        let target;
+        if(paused){
+          target=0.10+0.05*Math.sin(specT*1.3+i*0.8);   // 暂停：只剩呼吸
+        }else{
+          // 包络只做「中间略高」，不拿它乘死两头的行，否则边上永远只有一根棍
+          target=(0.26
+            +0.22*Math.sin(specT*0.7+i*1.1)
+            +0.14*Math.sin(specT*1.9+i*2.3)
+            +0.75*pulse*(0.60+Math.random()*0.80)
+            +(Math.random()-0.5)*0.12)*(0.55+0.45*w);
+        }
+        target=Math.max(0,Math.min(1,target));
+        const cur=specLv[i];
+        // 起手是瞬时的，回落按时间衰减——上下对称的话会像抽搐
+        const lv=target>cur ? target : Math.max(target, cur-step*1.35);
+        specLv[i]=lv;
+        const n=1+Math.round(lv*7);
+        if(specBars[i]._n!==n){ specBars[i]._n=n; specBars[i].textContent='━'.repeat(n); }
+      }
+    }
+
     function hideDots(){
       interlude=false;
       stage.classList.remove('rest');
@@ -1770,6 +1855,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clearGhost();
         finishGlow();
         restEnd();
+        // 没有歌词的纯音乐：换成文字棍频谱；其余非歌词状态一律收掉
+        if(k==='title') specBegin(); else specEnd();
         setText(w2, s.next); setText(w3, '');
         stage.style.transform='translateY(0)';
         w1.classList.remove('fade'); w2.classList.remove('fade'); w3.classList.remove('fade');
@@ -1777,6 +1864,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return;
       }
       kind='lyrics'; document.body.dataset.kind='lyrics';
+      specEnd();
       t0=s.t0||0; t1=s.t1||t0+6; nextT0=s.nextT0||t1+1;
       const idx=(typeof s.idx==='number')?s.idx:-1;
       const cont=(idx>=0 && lastIdx>=0 && idx===lastIdx+1);
@@ -1804,7 +1892,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }catch(e){ return 'ERR '+e.message }
     }
 
+    var specLast=0;
     (function loop(){
+      const tms=performance.now();
+      const dt=specLast?Math.min(0.10,(tms-specLast)/1000):0;
+      specLast=tms;
+      if(specOn) specTick(dt);
       if(kind==='lyrics' && !paused){ const p=nowPos(); paintAt(p); paintScroll(p); updateRest(p); }
       requestAnimationFrame(loop);
     })();
