@@ -1571,8 +1571,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 真数据掉线（权限没给、播放器静音）时不装死，退回生成的那套
     function audioAlive(){ return energyMode==='audio' && (performance.now()-audioAt)<3000; }
 
-    // 棍是横的，切成三段要顺着长度切（burstWord 是竖着切的，对横棍只能切出一条线）
-    function burstBar(el, op){
+    // 棍是横的，切成三段要顺着长度切（字是竖着切的，对横棍只能切出一条线）。
+    // 碎片的去向交给物理：每片独立的速度与角速度，imp 是撞它那一下给的冲量。
+    function burstBar(el, op, imp){
       const r=el.getBoundingClientRect();
       if(r.width<2 || r.height<2) return;
       const g=ghostLayer();
@@ -1594,16 +1595,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         c.style.textShadow='var(--sh2,none)'; c.style.opacity=op;
         f.appendChild(c);
         g.appendChild(f);
-        const dx=(Math.random()-0.5)*46;
-        const dy=-(26+Math.random()*58);
-        const rot=(Math.random()-0.5)*10;
-        requestAnimationFrame(()=>{
-          f.style.transition='transform '+SCATTER+'ms cubic-bezier(.18,.72,.32,1),'
-                          +'opacity '+(SCATTER-60)+'ms linear';
-          f.style.transform='translate('+dx.toFixed(1)+'px,'+dy.toFixed(1)+'px) rotate('+rot.toFixed(1)+'deg)';
-          f.style.opacity='0';
-        });
-        setTimeout(()=>{ f.remove(); if(g.parentNode && !g.children.length) g.remove(); }, SCATTER+150);
+        // 三段朝两边掰开；被打中的那根再承一记向上的速度，所以是先冲上去再落下来
+        const side=(k===0?-1:(k===N-1?1:(Math.random()<0.5?-1:1)));
+        const vx=side*(70+Math.random()*180)+(Math.random()-0.5)*110+(imp?imp.vx*0.25:0);
+        const vy=(imp?imp.vy*0.55:-(40+Math.random()*120))+(Math.random()-0.5)*140;
+        shardAdd(f, op, vx, vy, (Math.random()-0.5)*560, 0.55+Math.random()*0.35);
       }
     }
 
@@ -1692,18 +1688,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let guard=0;
         while(p>=next && guard++<3){ step(); next+=BAR_STEP; }
       }
-      // 被新句子顶掉：从上往下一排排炸开，越往下越晚，200ms 内收干净
-      function exit(){
+      // 被新句子顶掉。waitForHit 时不一刀切：整列立着不动，
+      // 等新句第一个字从下面顶上来，撞到哪根碎哪根（顺序天然自下而上）。
+      // 锤子一直不来（暂停、拖进度、没有新词）就由引信统一炸掉。
+      function exit(waitForHit){
         if(!on) return;
         on=false;
         const rows=chain; chain=[];
         const token=++epoch;
+        if(waitForHit && rows.length && !smash){
+          smash={targets:rows, col:el, op:op,
+                 fuse:setTimeout(smashAll, 1200)};
+          if(!fxRAF){ fxLast=0; fxRAF=requestAnimationFrame(fxFrame); }
+          return;
+        }
         rows.forEach((n,i)=>setTimeout(()=>{ burstBar(n,op); n.remove(); }, i*18));
         setTimeout(()=>{ if(epoch===token){ el.textContent=''; el.classList.remove('on'); } },
                    rows.length*18+140);
       }
       // 立刻收掉（切排版、拖进度这种不该有动画的场合）
       function end(){
+        if(smash && smash.col===el){
+          if(smash.fuse) clearTimeout(smash.fuse);
+          smash=null;
+        }
         epoch++; on=false; chain=[];
         el.classList.remove('on');
         el.textContent='';
@@ -1799,18 +1807,107 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }, SLIDE+10);
     }
 
-    // ---- 切句退场：先整体上浮蓄力，再逐字炸成三段向上散开 ----
-    // 旧句被复制到一个 fixed 浮层里退场，本体立刻换成新句：退场和入场并行，
-    // 歌词节奏一点不耽误，也不会出现半秒空白。
+    // ---- 切句退场：旧句被复制到 fixed 浮层里，切成碎片由物理带走 ----
+    // 本体立刻换成新句，退场和入场并行，歌词节奏一点不耽误，也不会出现半秒空白。
     const FRAG=3;        // 每个字切成几段
-    const LIFT=80;       // 蓄力时长(ms)
-    const LIFT_PX=9;     // 蓄力上浮距离
-    const STAGGER=7;     // 相邻字的起爆间隔(ms)
-    const SCATTER=340;   // 单段散开时长(ms)
     let ghostTimer=0;
+
+    // ---- 碎片物理 ----
+    // 一次冲量之后交给积分：位置、速度、角速度、阻力、重力，逐帧算。
+    // 原来用 CSS transition 走向预先算好的终态，同一批同时起爆、方向几乎一样，
+    // 所以整组碎片看起来只是往上平移再淡掉，没有崩开的劲。
+    const SHARD_DRAG=2.4;   // 每秒衰减，空气阻力
+    const SHARD_G=420;      // 重力，冲上去之后会微微回落，走的是弧线
+    let shards=[], fxRAF=0, fxLast=0;
+    let smash=null;         // 立着等人来撞的那一列棍 {targets, col, op, fuse}
+
+    function shardAdd(f, op, vx, vy, vr, life){
+      f.style.transform='translate(0,0)';
+      f.style.opacity=op;
+      shards.push({f:f, x:0, y:0, vx:vx, vy:vy, rot:0, vr:vr, t:0, life:life, op:op});
+      if(!fxRAF){ fxLast=0; fxRAF=requestAnimationFrame(fxFrame); }
+    }
+
+    // 新句第一个字此刻的位置：它就是那记锤子，正从起飞线往上顶。
+    // 每一帧读一次矩形，只有正在撞的那一秒才会走到这里。
+    function hammerNow(){
+      for(const el of litEl.querySelectorAll('.w')){
+        if(el.classList.contains('sp')) continue;
+        const r=el.getBoundingClientRect();
+        if(!r.width||!r.height) return null;
+        return {top:r.top, bottom:r.bottom, y:r.top+r.height/2};
+      }
+      return null;
+    }
+
+    // 锤子扫过哪根，哪根这一帧就碎。判定用「这一帧扫过的那条带」而不是当前矩形：
+    // 字飞得快（近 800px/s），掉帧时一帧能跳过十几二十像素，只比矩形会漏掉中间的棍。
+    function smashStep(){
+      if(!smash) return;
+      const h=hammerNow();
+      if(!h) return;
+      // 记住锤子到过的最高点：只要它已经升过某根棍的下沿，那根就算被撞穿。
+      // 比「当前矩形相交」稳——掉帧时一帧能跳过十几像素，棍也还在滑动，只比矩形会漏。
+      smash.topMost=Math.min(smash.topMost===undefined?h.top:smash.topMost, h.top);
+      const list=smash.targets;
+      for(let i=list.length-1;i>=0;i--){
+        const n=list[i];
+        const r=n.getBoundingClientRect();
+        if(!r.width){ list.splice(i,1); continue; }
+        if(r.bottom>=smash.topMost-2){
+          burstBar(n, smash.op, {vx:0, vy:-480});
+          n.remove();
+          list.splice(i,1);
+        }
+      }
+      if(!list.length) smashDone();
+    }
+    function smashDone(){
+      if(!smash) return;
+      const col=smash.col;
+      if(smash.fuse) clearTimeout(smash.fuse);
+      smash=null;
+      if(col && !col.querySelector('.sb')){
+        col.textContent='';
+        setTimeout(()=>{ if(!col.querySelector('.sb')) col.classList.remove('on'); }, 60);
+      }
+    }
+    // 引信：锤子没来（暂停、拖进度、没有新词）就把剩下的统一炸掉，不留残骸
+    function smashAll(){
+      if(!smash) return;
+      const list=smash.targets, op=smash.op;
+      smash.targets=[];
+      for(const n of list){ burstBar(n, op, {vx:0, vy:-300}); n.remove(); }
+      smashDone();
+    }
+
+    function fxFrame(ts){
+      const dt=fxLast?Math.min(0.05,(ts-fxLast)/1000):0.016;
+      fxLast=ts;
+      smashStep();
+      for(let i=shards.length-1;i>=0;i--){
+        const s=shards[i];
+        const d=Math.exp(-SHARD_DRAG*dt);
+        s.vx*=d;
+        s.vy=s.vy*d+SHARD_G*dt;
+        s.x+=s.vx*dt; s.y+=s.vy*dt; s.rot+=s.vr*dt; s.t+=dt;
+        const k=s.t/s.life;
+        if(k>=1){ s.f.remove(); shards.splice(i,1); continue; }
+        s.f.style.transform='translate('+s.x.toFixed(1)+'px,'+s.y.toFixed(1)+'px)'
+                          +' rotate('+s.rot.toFixed(1)+'deg)';
+        // 前七成保持原本的亮度，最后三成才退，免得一开始就发灰
+        s.f.style.opacity=(s.op*Math.min(1,(1-k)/0.30)).toFixed(3);
+      }
+      const g=document.getElementById('ghost');
+      if(g && !shards.length && !g.children.length) g.remove();
+      if(shards.length || smash) fxRAF=requestAnimationFrame(fxFrame);
+      else fxRAF=0;
+    }
 
     function clearGhost(){
       if(ghostTimer){ clearTimeout(ghostTimer); ghostTimer=0; }
+      shards=[];                    // 元素就在浮层里，跟着浮层一起没
+      if(smash){ if(smash.fuse) clearTimeout(smash.fuse); smash=null; }
       const g=document.getElementById('ghost');
       if(g) g.remove();
     }
@@ -1821,46 +1918,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return g;
     }
 
-    // 单个字碎裂：切成 FRAG 段各自往上散掉。
-    // 每片自带清理定时器，不用全局 ghostTimer——间奏里是一串字接连不断地炸。
-    function burstWord(el, op){
-      const r=el.getBoundingClientRect();
-      if(r.width<1 || r.height<1) return;
-      const g=ghostLayer();
-      const segH=r.height/FRAG;
-      for(let k=0;k<FRAG;k++){
-        const f=document.createElement('div');
-        f.className='frag';
-        f.style.left=r.left+'px';
-        f.style.top=(r.top+segH*k)+'px';
-        f.style.width=(r.width+1)+'px';
-        f.style.height=(segH+0.6)+'px';
-        const c=el.cloneNode(true);
-        c.removeAttribute('style');
-        c.style.top=(-segH*k)+'px';
-        // 间奏的字是整列宽、靠右画的，碎片盒只包住字本身，
-        // 不把对齐方式带过来的话，炸开的瞬间字会整体左移十来像素。
-        c.style.left='auto'; c.style.right='0'; c.style.width='100%';
-        c.style.opacity=op;
-        f.appendChild(c);
-        g.appendChild(f);
-        const dx=(Math.random()-0.5)*22;
-        const dy=-(44+Math.random()*58+(FRAG-1-k)*8);
-        const rot=(Math.random()-0.5)*14;
-        requestAnimationFrame(()=>{
-          f.style.transition='transform '+SCATTER+'ms cubic-bezier(.18,.72,.32,1),'
-                          +'opacity '+(SCATTER-60)+'ms linear';
-          f.style.transform='translate('+dx.toFixed(1)+'px,'+dy.toFixed(1)+'px)'
-                           +' rotate('+rot.toFixed(1)+'deg)';
-          f.style.opacity='0';
-        });
-        setTimeout(()=>{
-          f.remove();
-          if(g.parentNode && !g.children.length) g.remove();
-        }, SCATTER+150);
-      }
-    }
-
+    // 旧句退场：从句子下面（新句第一个字的起飞线）给一记冲量，
+    // 碎片被从下往上顶开——越靠下的字冲得越猛，整句读起来是挨了一下，而不是自己散开。
     function shatterExit(){
       clearGhost();
       if(kind!=='lyrics') return;
@@ -1876,15 +1935,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       if(!words.length) return;
 
-      const g=document.createElement('div');
-      g.id='ghost';
-      document.getElementById('wrap').appendChild(g);
+      const g=ghostLayer();
+      const colR=litEl.getBoundingClientRect();
+      const srcX=colR.left+colR.width/2;
+      const srcY=Math.max(colR.bottom+340, 720);     // 力源就在起飞线上，句子底下
 
-      const frags=[];
-      const n=words.length;
-      for(let i=0;i<n;i++){
-        const it=words[i], r=it.r;
-        const segH=r.height/FRAG;
+      for(const it of words){
+        const r=it.r, segH=r.height/FRAG, cx=r.left+r.width/2;
         for(let k=0;k<FRAG;k++){
           const f=document.createElement('div');
           f.className='frag';
@@ -1898,32 +1955,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           c.style.opacity=it.op;
           f.appendChild(c);
           g.appendChild(f);
-          frags.push({f:f,i:i,k:k});
+
+          const cy=r.top+segH*(k+0.5);
+          const dx=cx-srcX, dy=cy-srcY;
+          const d=Math.max(40,Math.hypot(dx,dy));
+          const near=Math.min(1.5, 300/d+0.45);       // 离力源越近，冲得越猛
+          const vx=(dx/d)*430*near+(Math.random()-0.5)*320;
+          const vy=(dy/d)*430*near-(90+Math.random()*130);
+          shardAdd(f, it.op, vx, vy, (Math.random()-0.5)*520, 0.60+Math.random()*0.35);
         }
       }
-
-      // 蓄力：整句轻轻抬起来，像被吸住再松开
-      g.style.transition='transform '+LIFT+'ms cubic-bezier(.2,.8,.3,1)';
-      requestAnimationFrame(()=>{ g.style.transform='translateY(-'+LIFT_PX+'px)'; });
-
-      // 起爆：从句子末尾往前，一段接一段向上散开
-      setTimeout(()=>{
-        for(const o of frags){
-          const f=o.f;
-          const back=(n-1-o.i);                        // 句尾先炸
-          const d=back*STAGGER + o.k*12;               // 上段比下段先走
-          const dx=(Math.random()-0.5)*26;
-          const dy=-(58 + Math.random()*72 + (FRAG-1-o.k)*10);
-          const rot=(Math.random()-0.5)*16;
-          f.style.transition='transform '+SCATTER+'ms cubic-bezier(.18,.72,.32,1) '+d+'ms,'
-                           + 'opacity '+(SCATTER-50)+'ms linear '+d+'ms';
-          f.style.transform='translate('+dx.toFixed(1)+'px,'+dy.toFixed(1)+'px)'
-                           +' rotate('+rot.toFixed(1)+'deg)';
-          f.style.opacity='0';
-        }
-      }, LIFT);
-
-      ghostTimer=setTimeout(clearGhost, LIFT+SCATTER+n*STAGGER+180);
     }
 
     // 浮现模式换句：旧句碎掉，本体原地立刻换成新句。
@@ -1964,13 +2005,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       kind='lyrics'; document.body.dataset.kind='lyrics';
       specBar.exit();      // 歌词一起来，纯音乐那列棍整列炸掉
-      restBar.exit();      // 上一段间奏的棍子被新句子顶掉，从上往下一排排散
 
       t0=s.t0||0; t1=s.t1||t0+6; nextT0=s.nextT0||t1+1;
       const idx=(typeof s.idx==='number')?s.idx:-1;
       const cont=(idx>=0 && lastIdx>=0 && idx===lastIdx+1);
       lastIdx=idx;
       if(cont){ if(layoutMode==='reveal') revealSwap(s); else slideTo(s); } else placeNow(s);
+      // 间奏那列棍放在换句之后交出去：要靠刚立起来的新句第一个字当锤子。
+      // 跳跃换句时 placeNow 已经把棍列收干净，这里自然什么都不做。
+      restBar.exit(layoutMode==='reveal' && cont);
     }
 
     function dbgProbe(){
