@@ -160,6 +160,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var showNext: Bool = true
     var themeName: String = "ink"
     var halo: String = "ink"
+    /// 排版方式 scan=逐字点亮（默认） reveal=逐词浮现
+    var layoutMode: String = "scan"
 
     var cache: [String: String] = [:]
     /// 抢跑：先用本地缓存顶上屏，逐字到手再换
@@ -194,6 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let t = UserDefaults.standard.string(forKey: "theme") { themeName = t }
         if let b = UserDefaults.standard.string(forKey: "halo") { halo = b }
+        if let l = UserDefaults.standard.string(forKey: "layout"), lNames.contains(l) { layoutMode = l }
         if let h = UserDefaults.standard.string(forKey: "anchorH"), hNames.contains(h) { anchorH = h }
         if let v = UserDefaults.standard.string(forKey: "anchorV"), vNames.contains(v) { anchorV = v }
 
@@ -300,6 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let hNames = ["left", "center", "right"]
     let vNames = ["top", "middle", "bottom"]
+    let lNames = ["scan", "reveal"]
 
     @objc func setAnchorH(_ sender: NSMenuItem) {
         anchorH = hNames[sender.tag]
@@ -445,7 +449,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applyStyle() {
-        let js = "setFont(\(Int(fontSize))); setTheme('\(themeName)'); setColumns(\(showNext)); setHalo('\(halo)');"
+        let js = "setFont(\(Int(fontSize))); setTheme('\(themeName)'); setColumns(\(showNext)); setHalo('\(halo)'); setLayout('\(layoutMode)');"
         web.evaluateJavaScript(js)
         panel.setFrame(targetFrame(), display: true)
     }
@@ -779,6 +783,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         haloItem.submenu = haloMenu
         menu.addItem(haloItem)
 
+        let layItem = NSMenuItem(title: "排版方式", action: nil, keyEquivalent: "")
+        let layMenu = NSMenu()
+        for (idx, pair) in [("逐字点亮", "scan"), ("逐词浮现", "reveal")].enumerated() {
+            let item = NSMenuItem(title: pair.0, action: #selector(setLayoutMode(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = idx
+            item.state = (layoutMode == pair.1) ? .on : .off
+            layMenu.addItem(item)
+        }
+        layItem.submenu = layMenu
+        menu.addItem(layItem)
+
         let colsItem = NSMenuItem(title: "双列显示", action: #selector(toggleColumns(_:)), keyEquivalent: "")
         colsItem.target = self
         colsItem.state = showNext ? .on : .off
@@ -842,6 +858,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         applyStyle()
     }
 
+    @objc func setLayoutMode(_ sender: NSMenuItem) {
+        layoutMode = lNames[sender.tag]
+        UserDefaults.standard.set(layoutMode, forKey: "layout")
+        rebuildMenuStates()
+        applyStyle()
+    }
+
     @objc func toggleColumns(_ sender: NSMenuItem) {
         showNext.toggle()
         UserDefaults.standard.set(showNext, forKey: "showNext")
@@ -895,6 +918,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if item.title == "字晕" {
                         let names = ["none", "ink", "light", "heavy"]
                         child.state = (names[child.tag] == halo) ? .on : .off
+                    }
+                    if item.title == "排版方式" {
+                        child.state = (lNames[child.tag] == layoutMode) ? .on : .off
                     }
                 }
             }
@@ -972,6 +998,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     body[data-kind="title"] #curDim{color:var(--c1);letter-spacing:.14em;}
     body[data-kind="title"] #w2 .col{font-size:calc(var(--fs,22px) * .62);letter-spacing:.1em;}
     body[data-kind="idle"] .col{opacity:0;}
+
+    /* ---- 逐词浮现：暗层不显示，亮层的词按唱到的时刻从下方浮上来落位 ----
+       未唱的词仍留在 DOM 里（占位已定），所以整句长短一开始就是固定的，
+       浮现时不会把前后字挤来挤去。 */
+    body[data-layout="reveal"]:not([data-kind="title"]) #curDim{opacity:0;}
+    body[data-layout="reveal"] .col.lit .w{
+        opacity:0;transform:translateY(.62em);
+        transition:none;filter:none;background-image:none;}
+    body[data-layout="reveal"] .col.lit .w.on{
+        opacity:1;transform:translateY(0);
+        animation:tokIn .42s cubic-bezier(.16,.86,.30,1) both;}
+    /* 切换排版时可能残留扫描态的类，防御性地把它们拉回纯亮色 */
+    body[data-layout="reveal"] .col.lit .w.done,
+    body[data-layout="reveal"] .col.lit .w.hot{
+        color:var(--c1);-webkit-text-fill-color:currentColor;background-image:none;filter:none;}
+    @keyframes tokIn{
+        from{opacity:0;transform:translateY(.62em);}
+        to{opacity:1;transform:translateY(0);}
+    }
     </style></head><body data-kind="idle">
     <div id="wrap">
       <div id="strip">
@@ -1035,6 +1080,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       requestAnimationFrame(()=>{ if(kind==='lyrics'){ layoutChars(); measure(); } });
     }
     function setColumns(on){ w2.style.display = on?'':'none'; }
+    // 排版方式：切换时按同一份数据重建，避免残留上一种状态的字形
+    function setLayout(n){
+      const changed = (layoutMode!==n);
+      layoutMode=n;
+      document.body.dataset.layout=n;
+      if(changed && kind==='lyrics' && lastState){
+        lastIdx=-100;
+        render(lastState);
+      }
+    }
     function pxVar(n){ return parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n))||0; }
     function setText(el, text){
       const c=el.querySelector('.col');
@@ -1065,6 +1120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let starts=[], toks=[], tops=[], heights=[], charsArr=[], kind='idle', t0=0, t1=0, nextT0=0;
     let totalH=0, overflow=0, hotIdx=-1, interlude=false;
+    let layoutMode='scan';
 
     // 一句话拆成三种单元：汉字一字，英文整词，空格只占位
     function tokenize(chars){
@@ -1143,6 +1199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 逐单元点亮：唱过的钉死为亮，正在唱的那个做字内上下渐变
     function paintAt(p){
       if(!toks.length) return;
+      if(layoutMode==='reveal'){ paintReveal(p); return; }
       let seenHot=false;
       for(let i=0;i<toks.length;i++){
         const tk=toks[i];
@@ -1169,6 +1226,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         const h=heights[i]||0;
         const frac=Math.max(0,Math.min(1,(p-s)/(e-s)));
         tk.el.style.setProperty('--py',(frac*h).toFixed(1)+'px');
+      }
+    }
+
+    // 逐词浮现：唱到哪，哪个词就从下方浮上来落到自己的位置上。
+    // 用 class 切换（而不是逐帧改样式），浮现动画交给 CSS，拖回进度时直接消失不留尾。
+    function paintReveal(p){
+      if(hotIdx!==-1) hotIdx=-1;
+      for(let i=0;i<toks.length;i++){
+        const tk=toks[i];
+        if(tk.k==='sp'||!tk.el) continue;
+        const s=starts[tk.a];
+        if(s===undefined) continue;
+        const on=(p>=s-0.015);
+        const has=tk.el.classList.contains('on');
+        if(on&&!has) tk.el.classList.add('on');
+        else if(!on&&has) tk.el.classList.remove('on');
       }
     }
 
@@ -1212,6 +1285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // ---- 换句：整条带子右移一格，最右那列滑出窗口并淡掉 ----
     let slideTimer=0, pending=null, lastIdx=-100;
+    let lastState=null;
     const SLIDE=380;
 
     function resetStrip(){
@@ -1262,6 +1336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     function render(s){
+      lastState=s;
       const k=s.kind||'idle';
       if(k!=='lyrics'){
         kind=k; document.body.dataset.kind=kind;
