@@ -1006,9 +1006,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     body[data-layout="reveal"] #w2,
     body[data-layout="reveal"] #w3{display:none !important;}
     body[data-layout="reveal"]:not([data-kind="title"]) #curDim{opacity:0;}
+    /* inline-block 是必须的：transform 对普通行内盒（display:inline）不生效，
+       之前写成 <span> 时 translateY 被浏览器直接忽略，只剩透明度在变，
+       看着就是「字在原地淡入」。 */
     body[data-layout="reveal"] .col.lit .w{
+        display:inline-block;vertical-align:top;
         opacity:0;transform:translateY(var(--dy,680px));
-        transition:none;filter:none;background-image:none;}
+        transition:none;filter:none;background-image:none;
+        will-change:transform,opacity;}
     /* 切换排版时可能残留扫描态的类，防御性地把它们拉回纯亮色 */
     body[data-layout="reveal"] .col.lit .w.done,
     body[data-layout="reveal"] .col.lit .w.hot{
@@ -1142,6 +1147,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     function layoutChars(){
       tops=[]; heights=[];
       const base=stage.getBoundingClientRect().top;
+      // 量之前先把 transform 清掉：浮现模式下词身上挂着 translateY，
+      // 不清就会量到「飞行途中」的坐标，起飞线跟着往上漂，位移量越算越小，
+      // 最后看起来就是字在原地淡入。统一在同一任务里改回来，中间不会重绘。
+      const saved=[];
+      for(const tk of toks){
+        if(!tk.el) continue;
+        saved.push([tk.el, tk.el.style.transform]);
+        tk.el.style.transform='none';
+      }
       totalH=dimEl.getBoundingClientRect().height;
       for(let i=0;i<toks.length;i++){
         const tk=toks[i];
@@ -1149,6 +1163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         const r=tk.el.getBoundingClientRect();
         tops.push(r.top-base); heights.push(r.height||0);
       }
+      for(const [el,t] of saved) el.style.transform=t;
     }
 
     // 起飞线：一条固定的水平线（y≈720），x 与字列完全对齐，所以只有垂直运动。
@@ -1196,7 +1211,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fd.appendChild(a);
         const b=document.createElement('span');
         b.className=(tk.k==='sp')?'w sp':'w';
-        b.textContent=tk.s;
+        // 空格在 inline-block 里会被折叠成零宽（英文会粘成 Iwillbethere），
+        // 改用不折叠的 nbsp，占位宽度和空格一致。
+        b.textContent=(tk.k==='sp')?String.fromCharCode(160):tk.s;
         tk.el=b;
         fl.appendChild(b);
       }
