@@ -1009,18 +1009,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     body[data-layout="reveal"] #cstage.rest .col{opacity:0;}
 
     /* ---- 纯音乐：文字棍频谱 ----
-       跟珠链同一段高度（顶 40，12 行、同款行距），每行是一串全角破折号。
-       宋体里「—」满 em 宽、首尾相接，连起来就是一根实心棍，棍长就是能量。
+       跟珠链同一段高度、同一个节奏：12 行，底下进新的、顶上炸掉，整串往上走。
+       每行的棍用「重右半」U+257A +「重横」U+2501 拼，棍长精确到半格。
        放在歌名那一列的左边：歌名照旧竖排，频谱从它左手边向左长出去。 */
     #spec{position:absolute;top:var(--pad,40px);
           right:calc(var(--pad,40px) + var(--cw,32px) + var(--gap,14px));
-          width:calc(var(--fs,22px) * 8.2);height:auto;
+          width:calc(var(--fs,22px) * 1.06);height:auto;
           pointer-events:none;display:none;opacity:0;transition:opacity .50s ease;}
     body[data-kind="title"] #spec.on{display:block;opacity:1;}
-    #spec .sb{position:absolute;right:0;width:100%;text-align:right;white-space:nowrap;
+    #spec .sb{position:absolute;top:0;right:0;width:100%;text-align:right;white-space:nowrap;
           display:block;font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;
           font-size:var(--fs,22px);line-height:1;letter-spacing:0;
           color:var(--c1);text-shadow:var(--sh2,none);opacity:.92;}
+    /* 棍头那一小截：还是同一个「━」，只是把盒子掐窄、把剩下的裁掉。
+       制表符里的「半格线」U+257A/U+2576 在宋体里其实被画成实心方块，接头是个疙瘩，不能用。 */
+    #spec .tip{display:inline-block;height:1em;line-height:1;overflow:hidden;
+          vertical-align:top;white-space:nowrap;}
     #restcol .rg{position:absolute;top:0;right:0;width:100%;text-align:right;
              display:block;font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;
              font-size:var(--fs,22px);line-height:1;letter-spacing:0;
@@ -1550,70 +1554,127 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // ---- 纯音乐：文字棍频谱 ----
-    // 长度跟珠链一样（顶 40 起、12 行、同款行距），每行是一串全角破折号。
-    // 能量是生成的，不读音频：120 BPM 的拍子打骨架，每行独立的相位差让它像谱图不像一排随机柱，
-    // 冲上去是瞬间的、退下来慢慢回，就是 VU 表那个手感。
+    // 一串 12 根棍，和间奏珠链在同一个竖直带里、同一个节奏往上走：
+    // 底下进一根新的（长度=这一刻的能量），整串上移一格，顶上那根炸掉收场。
+    // 每根棍都是一颗「重横」U+2501（满 em 宽、无接缝），装进窄盒子裁短，
+    // 所以棍长永远不超过一个字宽，精度还能细到 1/8 字。
     const specEl=document.getElementById('spec');
-    const SPEC_ROWS=12;
-    let specBars=[], specW=[], specLv=[], specOn=false, specCell=26, specT=0, specAcc=0;
+    const SPEC_SEATS=12;
+    const SPEC_STEP=0.46;      // 和珠链同拍：0.46 秒进一根
+    const SPEC_SLIDE=0.30;
+    let specChain=[], specNext=0, specOn=false, specCell=26, specT=0, specIdx=0;
 
+    // 0..1 → 棍。一根棍最多一个字宽，所以只有一颗「━」，靠把盒子掐窄来控制长短，
+    // 1/8 字（≈2.75px）一档，短到只剩一截、长到占满一个字。
+    function specPaint(el, v){
+      const q=Math.max(1,Math.min(8,Math.round(1+v*7)));
+      el.textContent='';
+      const tip=document.createElement('span');
+      tip.className='tip';
+      tip.style.width=(q/8)+'em';
+      tip.textContent='━';
+      el.appendChild(tip);
+    }
+    function specLevel(){
+      const sw=0.5+0.5*Math.sin(specT*0.33+1.1);        // 六七秒一次的起伏，像一段乐句
+      const accent=(specIdx%4===0)?0.24:0;              // 每四下一记重音，看出 4/4 的骨架
+      const v=0.14+0.50*sw*(0.55+Math.random()*0.65)+accent+(Math.random()-0.5)*0.10;
+      return Math.max(0.05,Math.min(1,v));
+    }
+    function specNode(v){
+      const el=document.createElement('span');
+      el.className='sb';
+      specPaint(el, v);
+      specEl.appendChild(el);
+      specChain.push({el:el});
+      return el;
+    }
+    // 棍是横的，切成三段要顺着长度切（burstWord 是竖着切的，对横棍只能切出一条线）
+    function burstBar(el, op){
+      const r=el.getBoundingClientRect();
+      if(r.width<2 || r.height<2) return;
+      const g=ghostLayer();
+      const N=3, segW=r.width/N;
+      for(let k=0;k<N;k++){
+        const f=document.createElement('div');
+        f.className='frag';
+        f.style.left=(r.left+segW*k)+'px';
+        f.style.top=r.top+'px';
+        f.style.width=(segW+0.6)+'px';
+        f.style.height=(r.height+1)+'px';
+        const c=el.cloneNode(true);
+        c.removeAttribute('style');
+        // 克隆要按整条棍的宽度重画、再往左推，片段里才露出「这一段」而不是一个靠右的对齐头
+        c.style.position='absolute'; c.style.right='auto'; c.style.left=(-segW*k)+'px';
+        c.style.width=r.width+'px'; c.style.height=r.height+'px';
+        c.style.writingMode='horizontal-tb'; c.style.letterSpacing='0';
+        c.style.lineHeight='1'; c.style.textAlign='right';
+        c.style.textShadow='var(--sh2,none)'; c.style.opacity=op;
+        f.appendChild(c);
+        g.appendChild(f);
+        const dx=(Math.random()-0.5)*46;
+        const dy=-(26+Math.random()*58);
+        const rot=(Math.random()-0.5)*10;
+        requestAnimationFrame(()=>{
+          f.style.transition='transform '+SCATTER+'ms cubic-bezier(.18,.72,.32,1),'
+                          +'opacity '+(SCATTER-60)+'ms linear';
+          f.style.transform='translate('+dx.toFixed(1)+'px,'+dy.toFixed(1)+'px) rotate('+rot.toFixed(1)+'deg)';
+          f.style.opacity='0';
+        });
+        setTimeout(()=>{ f.remove(); if(g.parentNode && !g.children.length) g.remove(); }, SCATTER+150);
+      }
+    }
     function specBegin(){
       if(specOn) return;
       const fs=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs'))||22;
       specCell=Math.round(fs*1.16);
-      specEl.style.height=(SPEC_ROWS*specCell)+'px';
+      specEl.style.height=(SPEC_SEATS*specCell)+'px';
       specEl.textContent='';
-      specBars=[]; specW=[]; specLv=[];
-      for(let i=0;i<SPEC_ROWS;i++){
-        const b=document.createElement('span');
-        b.className='sb';
-        b.style.top=(i*specCell)+'px';
-        b.textContent='━';          // U+2501：制表符里的粗横线，首尾相接没有缝
-        b._n=1;
-        specEl.appendChild(b);
-        specBars.push(b);
-        specLv.push(0.12);
-        // 中间高两头低：包络像频谱，不像一排一样长的柱子
-        specW.push(0.46+0.54*Math.sin(Math.PI*(i+0.5)/SPEC_ROWS));
-      }
-      specOn=true; specT=0; specAcc=0;
+      specChain=[]; specOn=true; specT=0; specIdx=0;
       specEl.classList.add('on');
+      // 先铺一列「走过一遍」的痕迹：越靠下越新，长度错开，看起来不是刚启动
+      for(let k=0;k<SPEC_SEATS;k++){
+        const el=specNode(0.18+0.5*Math.random()*(0.5+k/SPEC_SEATS));
+        el.style.transition='none';
+        el.style.transform='translateY('+(k*specCell)+'px)';
+        el.style.opacity='0.92';
+      }
+      specNext=0.30;
     }
     function specEnd(){
       if(!specOn) return;
       specOn=false;
       specEl.classList.remove('on');
       specEl.textContent='';
-      specBars=[]; specW=[]; specLv=[];
+      specChain=[];
+    }
+    function specStep(){
+      const head=specChain.shift();
+      if(head){ burstBar(head.el,0.92); head.el.style.transition='none'; head.el.remove(); }
+      for(let i=0;i<specChain.length;i++){
+        const el=specChain[i].el;
+        el.style.transition='transform '+SPEC_SLIDE+'s cubic-bezier(.22,.61,.36,1) .06s';
+        el.style.transform='translateY('+(i*specCell)+'px)';
+      }
+      const el=specNode(specLevel());
+      specIdx++;
+      el.style.transition='none';
+      el.style.transform='translateY('+(SPEC_SEATS*specCell)+'px)';
+      el.style.opacity='0';
+      requestAnimationFrame(()=>{
+        el.style.transition='transform '+SPEC_SLIDE+'s cubic-bezier(.22,.61,.36,1) .06s,'
+                         +'opacity .24s ease';
+        el.style.transform='translateY('+((SPEC_SEATS-1)*specCell)+'px)';
+        el.style.opacity='0.92';
+      });
     }
     function specTick(dt){
       if(!specOn) return;
       specT+=dt;
-      specAcc+=dt;
-      if(specAcc<0.05) return;         // 20 帧/秒就够，不必跟着 60 帧改 DOM
-      const step=specAcc; specAcc=0;
-      const pulse=Math.exp(-((specT%0.5)/0.5)*7);   // 120 BPM，每拍一记快衰减的重音
-      for(let i=0;i<SPEC_ROWS;i++){
-        const w=specW[i];
-        let target;
-        if(paused){
-          target=0.10+0.05*Math.sin(specT*1.3+i*0.8);   // 暂停：只剩呼吸
-        }else{
-          // 包络只做「中间略高」，不拿它乘死两头的行，否则边上永远只有一根棍
-          target=(0.26
-            +0.22*Math.sin(specT*0.7+i*1.1)
-            +0.14*Math.sin(specT*1.9+i*2.3)
-            +0.75*pulse*(0.60+Math.random()*0.80)
-            +(Math.random()-0.5)*0.12)*(0.55+0.45*w);
-        }
-        target=Math.max(0,Math.min(1,target));
-        const cur=specLv[i];
-        // 起手是瞬时的，回落按时间衰减——上下对称的话会像抽搐
-        const lv=target>cur ? target : Math.max(target, cur-step*1.35);
-        specLv[i]=lv;
-        const n=1+Math.round(lv*7);
-        if(specBars[i]._n!==n){ specBars[i]._n=n; specBars[i].textContent='━'.repeat(n); }
-      }
+      if(paused){ specNext=specT+SPEC_STEP; return; }      // 暂停：冻住，不补播
+      if(specT-specNext>SPEC_STEP*3){ specNext=specT+SPEC_STEP; return; }
+      let guard=0;
+      while(specT>=specNext && guard++<3){ specStep(); specNext+=SPEC_STEP; }
     }
 
     function hideDots(){
