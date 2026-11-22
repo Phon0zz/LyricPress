@@ -1007,18 +1007,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     body[data-layout="reveal"] #w3{display:none !important;}
     body[data-layout="reveal"]:not([data-kind="title"]) #curDim{opacity:0;}
     body[data-layout="reveal"] .col.lit .w{
-        opacity:0;transform:translateY(var(--dy,45vh));
+        opacity:0;transform:translate(var(--dx,80px),var(--dy,45vh));
         transition:none;filter:none;background-image:none;}
     body[data-layout="reveal"] .col.lit .w.on{
-        opacity:1;transform:translateY(0);
-        animation:tokIn .66s cubic-bezier(.17,.84,.26,1) both;}
+        opacity:1;transform:translate(0,0);
+        animation:tokIn .95s cubic-bezier(.24,.78,.30,1) both;}
     /* 切换排版时可能残留扫描态的类，防御性地把它们拉回纯亮色 */
     body[data-layout="reveal"] .col.lit .w.done,
     body[data-layout="reveal"] .col.lit .w.hot{
         color:var(--c1);-webkit-text-fill-color:currentColor;background-image:none;filter:none;}
     @keyframes tokIn{
-        from{opacity:0;transform:translateY(var(--dy,45vh));}
-        to{opacity:1;transform:translateY(0);}
+        from{opacity:0;transform:translate(var(--dx,80px),var(--dy,45vh));}
+        to{opacity:1;transform:translate(0,0);}
     }
     </style></head><body data-kind="idle">
     <div id="wrap">
@@ -1155,15 +1155,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
     }
 
-    // 浮现模式：算出每个词要从窗口下方多远处升上来（落位点越靠下，路程越短）
-    function setRiseDistances(){
-      const h=w1.clientHeight||window.innerHeight;
+    // 浮现模式的起飞点：窗口右下角外面一点。
+    // 每个词都从同一个角飞向自己的格子，越靠上的字飞得越远。
+    function setRiseVector(){
+      const W=window.innerWidth, H=window.innerHeight;
       for(let i=0;i<toks.length;i++){
         const tk=toks[i];
         if(tk.k==='sp'||!tk.el) continue;
-        const t=tops[i];
-        if(t==null) continue;
-        tk.el.style.setProperty('--dy',Math.max(24,h-t+40).toFixed(0)+'px');
+        const r=tk.el.getBoundingClientRect();
+        const dx=(W+34)-r.left;
+        const dy=(H+46)-r.top;
+        tk.el.style.setProperty('--dx',dx.toFixed(0)+'px');
+        tk.el.style.setProperty('--dy',dy.toFixed(0)+'px');
       }
     }
 
@@ -1319,7 +1322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     function applySlots(s){
       buildLine(s.cur||'', s.t0||0, s.t1||0, s.wt);
       setText(w2, s.next); setText(w3, s.next2);
-      layoutChars(); measure(); setRiseDistances();
+      layoutChars(); measure(); setRiseVector();
       paintAt(nowPos()); paintScroll(nowPos());
     }
     function placeNow(s){
