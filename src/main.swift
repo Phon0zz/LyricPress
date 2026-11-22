@@ -1,0 +1,1060 @@
+import Cocoa
+import WebKit
+
+// MARK: - 数据结构
+
+struct LyricLine {
+    var time: Double
+    var text: String
+    /// 逐字起始时间（与 text 的字符一一对应）；为空表示没有逐字时间轴
+    var wt: [Double] = []
+    /// 这一句的结束时间（0 表示未知，退回用下一句的时间）
+    var endTime: Double = 0
+}
+
+struct NowPlaying {
+    var title: String
+    var artist: String
+    var album: String
+    var duration: Double
+    var position: Double
+}
+
+// MARK: - LRC 解析
+
+func parseTimestamp(_ tag: String) -> Double? {
+    let parts = tag.split(separator: ":")
+    guard parts.count >= 2, let minutes = Double(parts[0]) else { return nil }
+    let secParts = parts[1].split(separator: ".")
+    guard let seconds = Double(secParts[0]) else { return nil }
+    var frac = 0.0
+    if secParts.count > 1, let f = Double("0." + secParts[1]) { frac = f }
+    return minutes * 60 + seconds + frac
+}
+
+func parseLRC(_ raw: String) -> [LyricLine] {
+    var out: [LyricLine] = []
+    let normalized = raw.replacingOccurrences(of: "\r", with: "")
+    for rawLine in normalized.components(separatedBy: "\n") {
+        var rest = rawLine.trimmingCharacters(in: .whitespaces)
+        guard rest.hasPrefix("[") else { continue }
+        var times: [Double] = []
+        while rest.hasPrefix("["), let close = rest.firstIndex(of: "]") {
+            let tag = String(rest[rest.index(after: rest.startIndex)..<close])
+            if let t = parseTimestamp(tag) { times.append(t) }
+            rest = String(rest[rest.index(after: close)...]).trimmingCharacters(in: .whitespaces)
+        }
+        if times.isEmpty { continue }
+
+        // 增强 LRC：正文里的 <mm:ss.xx> 标记每个字/词的起始时间
+        var plain = ""
+        var marks: [(time: Double, at: Int)] = []
+        var cursor = rest.startIndex
+        while cursor < rest.endIndex {
+            if rest[cursor] == "<", let close = rest[cursor...].firstIndex(of: ">") {
+                let tag = String(rest[rest.index(after: cursor)..<close])
+                if let t = parseTimestamp(tag) { marks.append((t, plain.count)) }
+                cursor = rest.index(after: close)
+            } else {
+                plain.append(rest[cursor])
+                cursor = rest.index(after: cursor)
+            }
+        }
+        let text = plain.trimmingCharacters(in: .whitespaces)
+        if text.isEmpty { continue }
+
+        // 把「段落起始时间」摊到每个字上
+        var wt: [Double] = []
+        if !marks.isEmpty {
+            let chars = Array(text)
+            var mi = 0
+            for i in 0..<chars.count {
+                while mi + 1 < marks.count && marks[mi + 1].at <= i { mi += 1 }
+                wt.append(marks[mi].time)
+            }
+        }
+        for t in times {
+            out.append(LyricLine(time: t, text: text, wt: wt))
+        }
+    }
+    out.sort { $0.time < $1.time }
+    return out
+}
+
+// MARK: - 网络
+
+func enc(_ s: String) -> String {
+    var allowed = CharacterSet.urlQueryAllowed
+    allowed.remove(charactersIn: "&+=?#")
+    return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+}
+
+let browserUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+
+func getJSON(_ urlString: String, headers: [String: String] = [:], done: @escaping (Any?) -> Void) {
+    guard let url = URL(string: urlString) else { done(nil); return }
+    var req = URLRequest(url: url)
+    req.timeoutInterval = 12
+    req.setValue("CiJuan/1.0 (personal lyrics viewer)", forHTTPHeaderField: "User-Agent")
+    for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+    URLSession.shared.dataTask(with: req) { data, _, _ in
+        var obj: Any? = nil
+        if let data = data { obj = try? JSONSerialization.jsonObject(with: data) }
+        DispatchQueue.main.async { done(obj) }
+    }.resume()
+}
+
+// MARK: - 调试（只有存在 /tmp/cijuan-debug 时才写日志）
+
+let dbgLock = NSLock()
+func dbgLog(_ s: String) {
+    guard FileManager.default.fileExists(atPath: "/tmp/cijuan-debug") else { return }
+    let path = "/tmp/cijuan-src.log"
+    let line = "\(Int(Date().timeIntervalSince1970)) \(s)\n"
+    guard let data = line.data(using: .utf8) else { return }
+    dbgLock.lock()
+    defer { dbgLock.unlock() }
+    if !FileManager.default.fileExists(atPath: path) {
+        FileManager.default.createFile(atPath: path, contents: nil)
+    }
+    if let h = FileHandle(forWritingAtPath: path) {
+        h.seekToEndOfFile()
+        h.write(data)
+        try? h.close()
+    }
+}
+
+
+/// 一次解析的结果：Apple 逐字 / Apple 行 + 网易云逐字 / 仅 Apple 行 / 无
+enum ResolvedLyrics {
+    case apple(AppleLyricSet)
+    case mixed([LyricLine])
+    case lineOnly(AppleLyricSet)
+    case none
+
+    var isWordTimed: Bool {
+        switch self {
+        case .apple(let s): return s.wordTimed
+        case .mixed: return true
+        case .lineOnly, .none: return false
+        }
+    }
+}
+
+// MARK: - 应用
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+
+    var panel: NSPanel!
+    var web: WKWebView!
+    var statusItem: NSStatusItem!
+
+    var nowPlaying: NowPlaying?
+    var lines: [LyricLine] = []
+    var currentIdx = -1
+    var basePosition: Double = 0
+    var baseAt = Date()
+    var isPlaying = false
+    var lastKey = ""
+    var fetchedKey = ""
+    var latestFetch = 0
+
+    var fontSize: Double = 22
+    var showNext: Bool = true
+    var themeName: String = "ink"
+    var halo: String = "ink"
+
+    var cache: [String: String] = [:]
+
+    /// 歌词查找放在独立队列，免得等待缓存写入时把采样也堵住
+    let lyricQueue = DispatchQueue(label: "local.xu.cijuan.lyrics")
+
+    /// Apple 缓存里的歌词索引（lyricQueue 独占访问）
+    var appleEntries: [AppleEntry] = []
+    var appleIndexAt = Date.distantPast
+    var appleMemo: [String: AppleLyricSet] = [:]
+    var dbgTick = 0
+    var wordTimingActive = false
+    var neMemo: [String: String] = [:]
+    var sampleCount = 0
+
+    // MARK: 启动
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+
+        if let saved = UserDefaults.standard.dictionary(forKey: "lrcCache") as? [String: String] {
+            cache = saved
+        }
+        if UserDefaults.standard.object(forKey: "fontSize") != nil {
+            fontSize = UserDefaults.standard.double(forKey: "fontSize")
+        }
+        if UserDefaults.standard.object(forKey: "showNext") != nil {
+            showNext = UserDefaults.standard.bool(forKey: "showNext")
+        }
+        if let t = UserDefaults.standard.string(forKey: "theme") { themeName = t }
+        if let b = UserDefaults.standard.string(forKey: "halo") { halo = b }
+
+        buildPanel()
+        buildStatusItem()
+
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(screenChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
+
+        Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
+            self?.sample()
+        }
+        Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        sample()
+    }
+
+    // MARK: 窗口
+
+    func columnWidth() -> CGFloat { CGFloat(fontSize) * 1.45 }
+
+    /// 字晕要往外散，窗口四边各留这么宽的余量，晕在碰到边界前就散没了
+    func haloPad() -> CGFloat { ceil(CGFloat(fontSize) * 1.8) }
+
+    func windowWidth() -> CGFloat {
+        let cols: CGFloat = showNext ? 2 : 1
+        let gap: CGFloat = showNext ? CGFloat(fontSize) * 0.62 : 0
+        return ceil(columnWidth() * cols + gap + haloPad() * 2)
+    }
+
+    func targetFrame() -> NSRect {
+        let screen = NSScreen.main ?? NSScreen.screens[0]
+        let vf = screen.visibleFrame
+        let pad = haloPad()
+        let w = windowWidth()
+        let band = floor(vf.height * 0.76)
+        let h = band + pad * 2
+        // 文字右边缘仍停在离屏幕右缘 34pt 处；面板右边界被推到屏幕外，切边看不见
+        let x = vf.maxX - 34 - w + pad
+        let y = vf.minY + (vf.height - band) / 2 - pad
+        return NSRect(x: x, y: y, width: w, height: h)
+    }
+
+    func buildPanel() {
+        panel = NSPanel(contentRect: targetFrame(),
+                        styleMask: [.borderless, .nonactivatingPanel],
+                        backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.isReleasedWhenClosed = false
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.floatingWindow)))
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        panel.hidesOnDeactivate = false
+
+        let bounds = panel.contentView!.bounds
+        let config = WKWebViewConfiguration()
+        web = WKWebView(frame: bounds, configuration: config)
+        web.autoresizingMask = [.width, .height]
+        web.setValue(false, forKey: "drawsBackground")
+        web.wantsLayer = true
+        web.layer?.backgroundColor = .clear
+
+        panel.contentView?.addSubview(web)
+        web.loadHTMLString(html, baseURL: nil)
+        panel.orderFrontRegardless()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+            guard let self = self else { return }
+            self.applyStyle()
+            self.currentIdx = -1
+            self.tick()
+        }
+    }
+
+    @objc func screenChanged() {
+        panel.setFrame(targetFrame(), display: true)
+    }
+
+    // MARK: 采样播放器
+
+    // AppleScript 放到后台队列，等授权弹窗时不会把界面顶住
+    let appleQueue = DispatchQueue(label: "local.xu.cijuan.applescript")
+
+    func sample() {
+        appleQueue.async { [weak self] in
+            guard let self = self else { return }
+            let source = """
+            if application "Music" is running then
+                tell application "Music"
+                    if player state is playing then
+                        set t to name of current track
+                        set ar to artist of current track
+                        set al to album of current track
+                        set d to (duration of current track * 1000) as integer
+                        set p to (player position * 1000) as integer
+                        return t & tab & ar & tab & al & tab & (d as string) & tab & (p as string)
+                    end if
+                end tell
+            end if
+            return ""
+            """
+            guard let script = NSAppleScript(source: source) else { return }
+            var err: NSDictionary?
+            let result = script.executeAndReturnError(&err)
+            let raw = result.stringValue ?? ""
+            let code = (err?["NSAppleScriptErrorNumber"] as? Int) ?? 0
+            DispatchQueue.main.async {
+                if code == -1743 { self.showAuthHint(); return }
+                if raw.isEmpty {
+                    self.isPlaying = false
+                    return
+                }
+                let parts = raw.components(separatedBy: "\t")
+                guard parts.count >= 5 else { return }
+                let np = NowPlaying(
+                    title: parts[0],
+                    artist: parts[1],
+                    album: parts[2],
+                    duration: (Double(parts[3]) ?? 0) / 1000.0,
+                    position: (Double(parts[4]) ?? 0) / 1000.0
+                )
+                self.nowPlaying = np
+                let prevEst = self.estimatedPosition
+                self.basePosition = np.position
+                self.baseAt = Date()
+                self.sampleCount += 1
+                if self.sampleCount % 5 == 0 {
+                    dbgLog("sample drift=\(String(format: "%.2f", np.position - prevEst)) pos=\(String(format: "%.2f", np.position))")
+                }
+                self.isPlaying = true
+                self.loadLyricsIfNeeded(for: np)
+            }
+        }
+    }
+
+    var authHintShown = false
+    func showAuthHint() {
+        guard !authHintShown else { return }
+        authHintShown = true
+        let alert = NSAlert()
+        alert.messageText = "需要授权读取 Apple Music"
+        alert.informativeText = "系统拒绝了自动化权限。请到「系统设置 → 隐私与安全性 → 自动化」里，允许「词卷」控制「音乐」。"
+        alert.addButton(withTitle: "好")
+        alert.runModal()
+    }
+
+    // MARK: 进度与渲染
+
+    var estimatedPosition: Double {
+        isPlaying ? basePosition + Date().timeIntervalSince(baseAt) : basePosition
+    }
+
+    func tick() {
+        guard let np = nowPlaying else { return }
+        if lines.isEmpty {
+            push(cur: np.title, next: np.artist, kind: "title")
+            return
+        }
+        let pos = estimatedPosition
+        var idx = 0
+        for (i, line) in lines.enumerated() {
+            if line.time <= pos + 0.05 { idx = i } else { break }
+        }
+        if idx != currentIdx {
+            currentIdx = idx
+            let cur = lines[idx]
+            let next = idx + 1 < lines.count ? lines[idx + 1].text : ""
+            let fallback = idx + 1 < lines.count ? lines[idx + 1].time : cur.time + 8
+            let t1 = cur.endTime > cur.time ? cur.endTime : fallback
+            push(cur: cur.text, next: next, kind: "lyrics", t0: cur.time, t1: t1, wt: cur.wt)
+        }
+        // 每拍把时钟推给页面，让染色和滚动跟得上
+        web.evaluateJavaScript("setClock(\(pos));")
+
+        dbgTick += 1
+        if dbgTick % 25 == 0 {
+            web.evaluateJavaScript("typeof dbgProbe==='function'?dbgProbe():'nostart'") { v, e in
+                dbgLog("probe \(v ?? "nil") clock=\(String(format: "%.2f", pos)) err=\(e == nil ? "-" : "e")")
+            }
+        }
+    }
+
+    func push(cur: String, next: String, kind: String,
+              t0: Double = 0, t1: Double = 0, wt: [Double] = []) {
+        let payload: [String: Any] = [
+            "cur": cur, "next": next, "kind": kind,
+            "t0": t0, "t1": t1, "wt": wt
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+              let json = String(data: data, encoding: .utf8) else { return }
+        web.evaluateJavaScript("render(\(json));")
+    }
+
+    func applyStyle() {
+        let js = "setFont(\(Int(fontSize))); setTheme('\(themeName)'); setColumns(\(showNext)); setHalo('\(halo)');"
+        web.evaluateJavaScript(js)
+        panel.setFrame(targetFrame(), display: true)
+    }
+
+    // MARK: 歌词抓取
+
+    func loadLyricsIfNeeded(for np: NowPlaying) {
+        let key = np.title + "|" + np.artist
+        dbgLog("load? key=\(key) last=\(lastKey)")
+        if key == lastKey { return }
+        lastKey = key
+        lines = []
+        currentIdx = -1
+        wordTimingActive = false
+
+        // 开播瞬间 Music 往往还没把歌词缓存写完，隔一会儿回来补几次
+        for delay in [2.0, 5.0, 11.0, 22.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.upgradeWordTiming(np: np, key: key)
+            }
+        }
+
+        // 先问 Apple 自己的 TTML，没有再问网易云的逐字
+        lyricQueue.async { [weak self] in
+            guard let self = self else { return }
+            let picked = self.resolveLyrics(np)
+            DispatchQueue.main.async {
+                guard self.lastKey == key else { return }
+                self.applyResolved(picked, np: np, key: key)
+            }
+        }
+    }
+
+    /// 在歌词队列上解析出最好的一份
+    func resolveLyrics(_ np: NowPlaying) -> ResolvedLyrics {
+        let apple = appleSet(for: np)
+        if let apple = apple, apple.wordTimed { return .apple(apple) }
+
+        let yrc = neteaseCachedYRC(for: np)
+        if let yrc = yrc, let apple = apple,
+           let merged = mergeWordTiming(appleLines: apple.lines, yrcRaw: yrc) {
+            return .mixed(merged)
+        }
+        if apple == nil, let yrc = yrc {
+            let lines = parseYRC(yrc)
+            if lines.count >= 3 { return .mixed(lines) }
+        }
+        if let apple = apple { return .lineOnly(apple) }
+        return .none
+    }
+
+    /// 网易云的 YRC 原文（带内存缓存）
+    func neteaseCachedYRC(for np: NowPlaying) -> String? {
+        let key = np.title + "|" + np.artist
+        if let memo = neMemo[key] { return memo.isEmpty ? nil : memo }
+        let raw = neteaseYRC(title: np.title, artist: np.artist, duration: np.duration) ?? ""
+        if neMemo.count > 60 { neMemo.removeAll() }
+        neMemo[key] = raw
+        dbgLog("netease \(np.title) yrc=\(raw.count)")
+        return raw.isEmpty ? nil : raw
+    }
+
+    func applyResolved(_ r: ResolvedLyrics, np: NowPlaying, key: String) {
+        switch r {
+        case .apple(let set):
+            dbgLog("apply apple word lines=\(set.lines.count)")
+            applyApple(set)
+        case .mixed(let lines):
+            dbgLog("apply mixed lines=\(lines.count)")
+            applyLines(lines, word: true, source: "mixed")
+        case .lineOnly(let set):
+            dbgLog("apply apple lineOnly lines=\(set.lines.count)")
+            loadFromNetwork(np: np, key: key, appleLine: set)
+        case .none:
+            loadFromNetwork(np: np, key: key, appleLine: nil)
+        }
+    }
+
+    /// 换上一份歌词，并记录它是否带逐字
+    func applyLines(_ ls: [LyricLine], word: Bool, source: String) {
+        lines = ls
+        currentIdx = -1
+        wordTimingActive = word
+        dbgLog("apply \(source) lines=\(ls.count) word=\(word)")
+        tick()
+    }
+
+    /// 只在 appleQueue 上调用
+    func appleSet(for np: NowPlaying, force: Bool = false) -> AppleLyricSet? {
+        let key = np.title + "|" + np.artist
+        if force { appleMemo.removeValue(forKey: key) }
+        if let memo = appleMemo[key] { return memo }
+        if appleEntries.isEmpty || Date().timeIntervalSince(appleIndexAt) > 60 {
+            appleEntries = scanAppleIndex()
+            appleIndexAt = Date()
+        }
+        if let set = tryApple(np, key: key) { return set }
+
+        // 开播瞬间 Music 可能还没把歌词写完，等一下再看一次
+        Thread.sleep(forTimeInterval: 1.2)
+        appleEntries = scanAppleIndex()
+        appleIndexAt = Date()
+        if let set = tryApple(np, key: key) { return set }
+        dbgLog("miss \(np.title) / \(np.artist) idx=\(appleEntries.count)")
+        return nil
+    }
+
+    private func tryApple(_ np: NowPlaying, key: String) -> AppleLyricSet? {
+        guard let entry = pickAppleEntry(appleEntries,
+                                         title: np.title,
+                                         artist: np.artist,
+                                         duration: np.duration),
+              let set = appleLyrics(entry) else { return nil }
+        dbgLog("hit \(np.title) -> \(entry.title) / \(entry.artist) word=\(set.wordTimed) lines=\(set.lines.count)")
+        if appleMemo.count > 40 { appleMemo.removeAll() }
+        appleMemo[key] = set
+        return set
+    }
+
+    /// 当前这一份是不是已经带逐字时间了
+    var hasWordTiming: Bool { lines.contains { !$0.wt.isEmpty } }
+
+    /// 开播时可能缓存还没写，后面补抓：拿到逐字就悄悄换上去
+    func upgradeWordTiming(np: NowPlaying, key: String) {
+        guard lastKey == key, !wordTimingActive else { return }
+        lyricQueue.async { [weak self] in
+            guard let self = self, self.lastKey == key, !self.wordTimingActive else { return }
+
+            self.appleIndexAt = .distantPast          // 强制重扫，文件可能刚落地
+            self.appleMemo.removeValue(forKey: np.title + "|" + np.artist)
+            let picked = self.resolveLyrics(np)
+            guard picked.isWordTimed else { return }
+            DispatchQueue.main.async {
+                guard self.lastKey == key, !self.wordTimingActive else { return }
+                dbgLog("upgrade \(np.title)")
+                self.applyResolved(picked, np: np, key: key)
+            }
+        }
+    }
+
+    func applyApple(_ set: AppleLyricSet) {
+        lines = set.lines
+        currentIdx = -1
+        wordTimingActive = set.wordTimed
+        tick()
+    }
+
+    func loadFromNetwork(np: NowPlaying, key: String, appleLine: AppleLyricSet?) {
+        if let cached = cache[key] {
+            let lrc = parseLRC(cached)
+            if !lrc.isEmpty {
+                adopt(lrc: lrc, raw: nil, key: key, appleLine: appleLine, np: np)
+                return
+            }
+        }
+        if key == fetchedKey {
+            if let appleLine = appleLine { applyApple(appleLine) }
+            return
+        }
+        fetchedKey = key
+        fetchLyrics(np) { [weak self] raw in
+            guard let self = self, self.lastKey == key else { return }
+            let lrc = raw.map { parseLRC($0) } ?? []
+            if lrc.isEmpty && appleLine == nil {
+                self.push(cur: np.title, next: np.artist, kind: "title")
+                return
+            }
+            self.adopt(lrc: lrc, raw: raw, key: key, appleLine: appleLine, np: np)
+        }
+    }
+
+    /// 选更细的那一份：有逐字就用逐字，没有就用 Apple 的行边界
+    func adopt(lrc: [LyricLine], raw: String?, key: String,
+               appleLine: AppleLyricSet?, np: NowPlaying) {
+        let wordSynced = lrc.contains { !$0.wt.isEmpty }
+        dbgLog("adopt \(np.title) lrc=\(lrc.count) wordSynced=\(wordSynced) appleLine=\(appleLine != nil)")
+        if wordSynced || appleLine == nil {
+            guard !lrc.isEmpty else {
+                if let appleLine = appleLine { applyApple(appleLine) }
+                return
+            }
+            lines = lrc
+            if let raw = raw {
+                cache[key] = raw
+                if cache.count > 300 { cache.removeAll() }
+                UserDefaults.standard.set(cache, forKey: "lrcCache")
+            }
+            currentIdx = -1
+            tick()
+        } else if let appleLine = appleLine {
+            applyApple(appleLine)
+        }
+    }
+
+    func fetchLyrics(_ np: NowPlaying, done: @escaping (String?) -> Void) {
+        let t = enc(np.title)
+        let a = enc(np.artist)
+        let al = enc(np.album)
+
+        let lrclib = "https://lrclib.net/api/search?track_name=\(t)&artist_name=\(a)&album_name=\(al)"
+        getJSON(lrclib) { obj in
+            var best: (String, Double)? = nil
+            if let arr = obj as? [[String: Any]] {
+                for item in arr {
+                    guard let synced = item["syncedLyrics"] as? String, !synced.isEmpty else { continue }
+                    let dur = (item["duration"] as? Double) ?? 0
+                    let diff = abs(dur - np.duration)
+                    if best == nil || diff < best!.1 { best = (synced, diff) }
+                }
+            }
+            if let best = best, best.1 < 12 {
+                done(best.0)
+                return
+            }
+            self.fetchFromNetEase(np, done: done)
+        }
+    }
+
+    func fetchFromNetEase(_ np: NowPlaying, done: @escaping (String?) -> Void) {
+        let q = enc(np.title + " " + np.artist)
+        let searchURL = "https://music.163.com/api/search/get/web?s=\(q)&type=1&limit=5&offset=0"
+        let headers = ["Referer": "https://music.163.com/", "User-Agent": browserUA]
+        getJSON(searchURL, headers: headers) { obj in
+            guard let dict = obj as? [String: Any],
+                  let result = dict["result"] as? [String: Any],
+                  let songs = result["songs"] as? [[String: Any]],
+                  let first = songs.first,
+                  let sid = first["id"] as? Int else {
+                done(nil)
+                return
+            }
+            let lyricURL = "https://music.163.com/api/song/lyric?id=\(sid)&lv=1&kv=1&tv=-1"
+            getJSON(lyricURL, headers: headers) { obj2 in
+                guard let d = obj2 as? [String: Any],
+                      let lrc = d["lrc"] as? [String: Any],
+                      let text = lrc["lyric"] as? String, !text.isEmpty else {
+                    done(nil)
+                    return
+                }
+                done(text)
+            }
+        }
+    }
+
+    // MARK: 菜单栏
+
+    func buildStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = statusItem.button {
+            button.image = nil
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
+            shadow.shadowBlurRadius = 1.5
+            shadow.shadowOffset = .zero
+            button.attributedTitle = NSAttributedString(
+                string: "🎧",
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 15),
+                    .shadow: shadow
+                ]
+            )
+            button.toolTip = "词卷 · 竖排歌词"
+        }
+        let menu = NSMenu()
+        menu.addItem(NSMenuItem(title: "词卷 · 竖排歌词", action: nil, keyEquivalent: ""))
+        menu.addItem(.separator())
+
+        let sizeItem = NSMenuItem(title: "字号", action: nil, keyEquivalent: "")
+        let sizeMenu = NSMenu()
+        for size in [18.0, 22.0, 26.0, 30.0] {
+            let item = NSMenuItem(title: "\(Int(size)) pt", action: #selector(setSize(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = Int(size)
+            item.state = (Int(fontSize) == Int(size)) ? .on : .off
+            sizeMenu.addItem(item)
+        }
+        sizeItem.submenu = sizeMenu
+        menu.addItem(sizeItem)
+
+        let tcItem = NSMenuItem(title: "配色", action: nil, keyEquivalent: "")
+        let tcMenu = NSMenu()
+        for (idx, pair) in [("墨色", "ink"), ("纸色", "paper"), ("青瓷", "jade")].enumerated() {
+            let item = NSMenuItem(title: pair.0, action: #selector(setTheme(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = idx
+            item.state = (themeName == pair.1) ? .on : .off
+            tcMenu.addItem(item)
+        }
+        tcItem.submenu = tcMenu
+        menu.addItem(tcItem)
+
+        let haloItem = NSMenuItem(title: "字晕", action: nil, keyEquivalent: "")
+        let haloMenu = NSMenu()
+        for (idx, pair) in [("无", "none"), ("墨晕", "ink"), ("光晕", "light"), ("浓墨", "heavy")].enumerated() {
+            let item = NSMenuItem(title: pair.0, action: #selector(setHalo(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = idx
+            item.state = (halo == pair.1) ? .on : .off
+            haloMenu.addItem(item)
+        }
+        haloItem.submenu = haloMenu
+        menu.addItem(haloItem)
+
+        let colsItem = NSMenuItem(title: "双列显示", action: #selector(toggleColumns(_:)), keyEquivalent: "")
+        colsItem.target = self
+        colsItem.state = showNext ? .on : .off
+        menu.addItem(colsItem)
+
+        menu.addItem(.separator())
+        let reItem = NSMenuItem(title: "重新搜索歌词", action: #selector(refetch), keyEquivalent: "")
+        reItem.target = self
+        menu.addItem(reItem)
+
+        let hideItem = NSMenuItem(title: "隐藏 / 显示", action: #selector(toggleVisible), keyEquivalent: "")
+        hideItem.target = self
+        menu.addItem(hideItem)
+
+        menu.addItem(.separator())
+        let quitItem = NSMenuItem(title: "退出", action: #selector(quit), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+    }
+
+    @objc func setSize(_ sender: NSMenuItem) {
+        fontSize = Double(sender.tag)
+        UserDefaults.standard.set(fontSize, forKey: "fontSize")
+        rebuildMenuStates()
+        applyStyle()
+    }
+
+    @objc func setTheme(_ sender: NSMenuItem) {
+        themeName = ["ink", "paper", "jade"][sender.tag]
+        UserDefaults.standard.set(themeName, forKey: "theme")
+        rebuildMenuStates()
+        applyStyle()
+    }
+
+    @objc func setHalo(_ sender: NSMenuItem) {
+        halo = ["none", "ink", "light", "heavy"][sender.tag]
+        UserDefaults.standard.set(halo, forKey: "halo")
+        rebuildMenuStates()
+        applyStyle()
+    }
+
+    @objc func toggleColumns(_ sender: NSMenuItem) {
+        showNext.toggle()
+        UserDefaults.standard.set(showNext, forKey: "showNext")
+        rebuildMenuStates()
+        applyStyle()
+    }
+
+    @objc func refetch() {
+        guard let np = nowPlaying else { return }
+        cache.removeValue(forKey: lastKey)
+        UserDefaults.standard.set(cache, forKey: "lrcCache")
+        lastKey = ""
+        fetchedKey = ""
+        loadLyricsIfNeeded(for: np)
+    }
+
+    @objc func toggleVisible() {
+        if panel.isVisible {
+            panel.orderOut(nil)
+        } else {
+            panel.orderFrontRegardless()
+        }
+    }
+
+    @objc func quit() {
+        NSApp.terminate(nil)
+    }
+
+    func rebuildMenuStates() {
+        guard let menu = statusItem.menu else { return }
+        for item in menu.items {
+            if item.title == "双列显示" { item.state = showNext ? .on : .off }
+            if let sub = item.submenu {
+                for child in sub.items {
+                    if item.title == "字号" { child.state = (child.tag == Int(fontSize)) ? .on : .off }
+                    if item.title == "配色" {
+                        let names = ["ink", "paper", "jade"]
+                        child.state = (names[child.tag] == themeName) ? .on : .off
+                    }
+                    if item.title == "字晕" {
+                        let names = ["none", "ink", "light", "heavy"]
+                        child.state = (names[child.tag] == halo) ? .on : .off
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: HTML
+
+    let html = """
+    <!doctype html><html><head><meta charset="utf-8"><style>
+    html,body{margin:0;padding:0;background:transparent;overflow:hidden;}
+    *{-webkit-user-select:none;user-select:none;cursor:default;}
+    #wrap{display:flex;flex-direction:row;justify-content:flex-end;align-items:stretch;
+          gap:var(--gap,14px);height:100vh;padding:var(--pad,40px);box-sizing:border-box;}
+    .colwrap{position:relative;height:100%;flex:0 0 auto;width:var(--cw,32px);}
+    .stage{position:absolute;top:0;right:0;width:var(--cw,32px);will-change:transform;
+           display:flex;flex-direction:row;justify-content:flex-end;align-items:flex-start;}
+    /* mixed：汉字正立，拉丁字母整词侧躺，不会被拆成一竖列字母 */
+    .col{writing-mode:vertical-rl;text-orientation:mixed;
+         font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;
+         font-size:var(--fs,22px);letter-spacing:.08em;line-height:1.15;
+         white-space:nowrap;text-shadow:var(--sh);flex:0 0 auto;
+         transition:color .5s ease,opacity .5s ease,text-shadow .4s ease;}
+    .col.dim{color:var(--c2);text-shadow:var(--sh2,none);}
+    /* 亮字层：逐字/逐词独立点亮，不用任何遮罩，所以不会再出现矩形边界 */
+    .col.lit{position:absolute;top:0;right:0;color:var(--c1);text-shadow:none;}
+    .col.lit .w{opacity:0;}
+    .col.lit .w.done{opacity:1;}
+    /* 正在唱的那一个：字内上下渐变，上半已亮下半还暗，交界留 5px 柔化 */
+    .col.lit .w.hot{opacity:1;color:transparent;
+         background-image:linear-gradient(to bottom,
+             var(--c1) 0,var(--c1) calc(var(--py,0px) - 5px),
+             rgba(0,0,0,0) var(--py,0px));
+         -webkit-background-clip:text;background-clip:text;
+         -webkit-text-fill-color:transparent;
+         filter:drop-shadow(0 0 .16em var(--glow));}
+    .colwrap.fade{-webkit-mask-image:linear-gradient(to bottom,
+        rgba(0,0,0,0) 0%,rgba(0,0,0,.35) 3%,rgba(0,0,0,.86) 12%,#000 26%,#000 100%);
+        -webkit-mask-size:600% 100%;-webkit-mask-position:50% 0;-webkit-mask-repeat:no-repeat;}
+    body[data-kind="title"] #curDim{color:var(--c1);letter-spacing:.14em;}
+    body[data-kind="title"] #next{font-size:calc(var(--fs,22px) * .62);letter-spacing:.1em;}
+    body[data-kind="idle"] .col{opacity:0;}
+    </style></head><body data-kind="idle">
+    <div id="wrap">
+      <div class="colwrap" id="nw"><div class="stage"><div class="col dim" id="next"></div></div></div>
+      <div class="colwrap" id="cw"><div class="stage" id="cstage">
+        <div class="col dim" id="curDim"></div>
+        <div class="col lit" id="curLit"></div>
+      </div></div>
+    </div>
+    <script>window.__err=[];window.onerror=function(m,src,l,c){window.__err.push(m+' @'+l+':'+c);};</script>
+    <script>
+    const themes={
+      ink:{c1:'rgba(255,255,255,.97)',c2:'rgba(255,255,255,.42)',g:'rgba(255,255,255,.50)'},
+      paper:{c1:'rgba(28,26,24,.95)',c2:'rgba(28,26,24,.38)',g:'rgba(28,26,24,.30)'},
+      jade:{c1:'rgba(198,244,228,.97)',c2:'rgba(198,244,228,.42)',g:'rgba(198,244,228,.55)'}
+    };
+    const halos={
+      none:'none',
+      ink:'0 0 .03em rgba(0,0,0,.95),0 0 .10em rgba(0,0,0,.80),0 0 .24em rgba(0,0,0,.60),0 0 .46em rgba(0,0,0,.42),0 0 .72em rgba(0,0,0,.20)',
+      heavy:'0 0 .05em rgba(0,0,0,1),0 0 .16em rgba(0,0,0,.92),0 0 .34em rgba(0,0,0,.78),0 0 .66em rgba(0,0,0,.56),0 0 1.05em rgba(0,0,0,.30)',
+      light:'0 0 .03em rgba(255,255,255,.90),0 0 .10em rgba(255,255,255,.80),0 0 .24em rgba(255,255,255,.60),0 0 .46em rgba(255,255,255,.42),0 0 .72em rgba(255,255,255,.20)'
+    };
+    const halos2={
+      none:'none',
+      ink:'0 0 .12em rgba(0,0,0,.58)',
+      heavy:'0 0 .14em rgba(0,0,0,.70)',
+      light:'0 0 .12em rgba(255,255,255,.55)'
+    };
+    const dimEl=document.getElementById('curDim'), litEl=document.getElementById('curLit');
+    const nextEl=document.getElementById('next');
+    const curWrap=document.getElementById('cw'), nextWrap=document.getElementById('nw');
+    const stage=document.getElementById('cstage');
+    let curTheme='ink', curHalo='ink';
+    function paint(){
+      const t=themes[curTheme]||themes.ink;
+      const s=document.documentElement.style;
+      s.setProperty('--c1',t.c1);
+      s.setProperty('--c2',t.c2);
+      s.setProperty('--glow',t.g);
+      s.setProperty('--sh',halos[curHalo]||halos.ink);
+      s.setProperty('--sh2',halos2[curHalo]||halos2.ink);
+    }
+    function setTheme(n){curTheme=n;paint();}
+    function setHalo(n){curHalo=n;paint();}
+    function setFont(px){
+      const s=document.documentElement.style;
+      s.setProperty('--fs',px+'px');
+      s.setProperty('--gap',Math.round(px*0.62)+'px');
+      s.setProperty('--cw',Math.round(px*1.45)+'px');
+      s.setProperty('--pad',Math.round(px*1.8)+'px');
+      requestAnimationFrame(()=>{ if(kind==='lyrics'){ layoutChars(); measure(); } });
+    }
+    function setColumns(on){ nextWrap.style.display = on?'':'none'; }
+
+    // 时钟：Swift 每 0.12 秒推一次，页面自己插值补帧
+    let syncPos=0, syncAt=performance.now();
+    function setClock(p){ syncPos=p; syncAt=performance.now(); }
+    function nowPos(){ return syncPos + (performance.now()-syncAt)/1000; }
+
+    let starts=[], toks=[], tops=[], heights=[], kind='idle', t0=0, t1=0;
+    let totalH=0, overflow=0, hotIdx=-1;
+
+    // 一句话拆成三种单元：汉字一字，英文整词，空格只占位
+    function tokenize(chars){
+      const out=[]; let i=0;
+      const wordCh=/[A-Za-z0-9'’&.,!?-]/;
+      while(i<chars.length){
+        const c=chars[i];
+        if(c===' '||c==='　'){ out.push({k:'sp',s:' ',a:i,b:i+1}); i++; continue; }
+        if(/[A-Za-z0-9]/.test(c)){
+          let j=i+1;
+          while(j<chars.length && wordCh.test(chars[j])) j++;
+          out.push({k:'w',s:chars.slice(i,j).join(''),a:i,b:j}); i=j; continue;
+        }
+        out.push({k:'c',s:c,a:i,b:i+1}); i++;
+      }
+      return out;
+    }
+
+    // 量每个单元在页面上的位置（亮字层和暗字层字宽一致，量一边就够）
+    function layoutChars(){
+      tops=[]; heights=[];
+      const base=stage.getBoundingClientRect().top;
+      totalH=dimEl.getBoundingClientRect().height;
+      for(let i=0;i<toks.length;i++){
+        const tk=toks[i];
+        if(tk.k==='sp'||!tk.el){ tops.push(null); heights.push(0); continue; }
+        const r=tk.el.getBoundingClientRect();
+        tops.push(r.top-base); heights.push(r.height||0);
+      }
+    }
+
+    function buildLine(text,start,end,wt){
+      stage.style.transform='translateY(0)';
+      dimEl.textContent='';
+      litEl.textContent='';
+      hotIdx=-1;
+      const chars=Array.from(text);
+      if(wt && wt.length===chars.length){ starts=wt.slice(); }
+      else {
+        const dur=Math.max(0.6,end-start);
+        starts=chars.map((_,i)=>start+dur*i/chars.length);
+      }
+      toks=tokenize(chars);
+      // 两层用完全相同的单元结构，中英混排时才不会错位
+      const fd=document.createDocumentFragment(), fl=document.createDocumentFragment();
+      for(const tk of toks){
+        const a=document.createElement('span');
+        a.className='s';
+        a.textContent=tk.s;
+        fd.appendChild(a);
+        const b=document.createElement('span');
+        b.className=(tk.k==='sp')?'w sp':'w';
+        b.textContent=tk.s;
+        tk.el=b;
+        fl.appendChild(b);
+      }
+      dimEl.appendChild(fd);
+      litEl.appendChild(fl);
+    }
+
+    function endOf(i){
+      if(i+1<starts.length) return Math.max(starts[i+1], starts[i]+0.05);
+      return Math.max(starts[i]+0.30, t1);
+    }
+
+    // 一个单元唱到哪：同词内字符时间相同就往后找真正更晚的那个
+    function endOfTok(tk,s){
+      let j=tk.b;
+      while(j<starts.length && starts[j]<=s+0.001) j++;
+      if(j<starts.length) return starts[j];
+      return Math.max(s+0.30,t1);
+    }
+
+    // 逐单元点亮：唱过的钉死为亮，正在唱的那个做字内上下渐变
+    function paintAt(p){
+      if(!toks.length) return;
+      let seenHot=false;
+      for(let i=0;i<toks.length;i++){
+        const tk=toks[i];
+        if(tk.k==='sp') continue;
+        const s=starts[tk.a];
+        if(s===undefined) continue;
+        const e=endOfTok(tk,s);
+        if(p>=e){
+          if(tk.el.className!=='w done') tk.el.className='w done';
+          if(hotIdx===i) hotIdx=-1;
+          continue;
+        }
+        // 还没到、或已经有过热字了：一律压回暗态（拖回进度时不会留残亮）
+        if(p<=s || seenHot){
+          if(tk.el.className!=='w') tk.el.className='w';
+          continue;
+        }
+        seenHot=true;
+        if(hotIdx!==i){
+          if(hotIdx>=0 && toks[hotIdx]) toks[hotIdx].el.className='w done';
+          tk.el.className='w hot';
+          hotIdx=i;
+        }
+        const h=heights[i]||0;
+        const frac=Math.max(0,Math.min(1,(p-s)/(e-s)));
+        tk.el.style.setProperty('--py',(frac*h).toFixed(1)+'px');
+      }
+    }
+
+    // 长句：随唱到的位置把整列轻轻向上带，尾巴就露出来了
+    function paintScroll(p){
+      if(overflow<=0.5) return;
+      let prog = t1>t0 ? (p-t0)/(t1-t0) : 1;
+      prog = Math.max(0,Math.min(1,prog));
+      stage.style.transform='translateY('+(-overflow*prog).toFixed(1)+'px)';
+    }
+
+    function measure(){
+      overflow=Math.max(0, totalH - curWrap.clientHeight);
+      curWrap.classList.toggle('fade', overflow>1);
+      nextWrap.classList.toggle('fade',
+        nextEl.getBoundingClientRect().height > nextWrap.clientHeight+1);
+    }
+
+    function render(s){
+      kind=s.kind||'idle';
+      document.body.dataset.kind=kind;
+      if(kind==='lyrics'){
+        t0=s.t0||0; t1=s.t1||t0+6;
+        buildLine(s.cur||'',t0,t1,s.wt);
+        nextEl.textContent=s.next||'';
+        requestAnimationFrame(()=>{
+          layoutChars(); measure();
+          paintAt(nowPos()); paintScroll(nowPos());
+        });
+      }else{
+        starts=[]; toks=[]; tops=[]; heights=[]; totalH=0; overflow=0; hotIdx=-1;
+        dimEl.textContent=s.cur||''; litEl.textContent='';
+        nextEl.textContent=s.next||'';
+        stage.style.transform='translateY(0)';
+        curWrap.classList.remove('fade');
+        nextWrap.classList.remove('fade');
+      }
+    }
+
+    function dbgProbe(){
+      try{
+        const p=nowPos();
+        let idx=-1, frac=0;
+        for(let k=0;k<starts.length;k++){
+          if(p>=endOf(k)) continue;
+          idx=k; frac=(p<=starts[k])?0:(p-starts[k])/(endOf(k)-starts[k]);
+          break;
+        }
+        return JSON.stringify({pos:+p.toFixed(2),kind:kind,n:starts.length,
+          first:starts.slice(0,6).map(v=>+v.toFixed(2)),
+          t0:+t0.toFixed(2),t1:+t1.toFixed(2),idx:idx,frac:+frac.toFixed(2),
+          toks:toks.length,hot:hotIdx,
+          tk:toks.slice(0,40).map(t=>t.s).join('/'),
+          dh:Math.round(dimEl.getBoundingClientRect().height),
+          lh:Math.round(litEl.getBoundingClientRect().height),
+          kids:litEl.children.length,dkids:dimEl.children.length});
+      }catch(e){ return 'ERR '+e.message }
+    }
+
+    (function loop(){
+      if(kind==='lyrics'){ const p=nowPos(); paintAt(p); paintScroll(p); }
+      requestAnimationFrame(loop);
+    })();
+
+    paint();setFont(22);setColumns(true);
+    </script></body></html>
+    """
+}
+
+// MARK: - 入口
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()
