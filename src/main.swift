@@ -998,16 +998,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     body[data-kind="title"] #curDim{color:var(--c1);letter-spacing:.14em;}
     body[data-kind="title"] #w2 .col{font-size:calc(var(--fs,22px) * .62);letter-spacing:.1em;}
     body[data-kind="idle"] .col{opacity:0;}
-    /* ---- 间奏字符流：只在逐词浮现这套里出现，用一列随机字把没有歌词的空档填住 ----
-       每个字自己从下方浮入、停一会儿、再炸成几段散掉，如此循环，直到下一句开唱。 */
-    #restcol{position:absolute;top:var(--pad,40px);right:var(--pad,40px);
-             width:calc(var(--cw,32px) + 2px);height:calc(100vh - var(--pad,40px) * 2);
-             pointer-events:none;display:none;}
-    body[data-layout="reveal"] #restcol.on{display:block;}
-    #restcol .rg{position:absolute;right:0;width:100%;text-align:right;
+    /* ---- 间奏字符流：只在逐词浮现这套里出现，用一串随机字把没有歌词的空档填住 ----
+       形态是一串珠子：贴着窗口底边长出来，头上一颗炸掉，整串往上合拢一格，尾巴再补一颗。 */
+    #restcol{position:absolute;bottom:var(--pad,40px);right:var(--pad,40px);
+             width:calc(var(--cw,32px) + 2px);height:auto;
+             pointer-events:none;display:none;opacity:0;transition:opacity .45s ease;}
+    body[data-layout="reveal"] #restcol.on{display:block;opacity:1;}
+    #restcol .rg{position:absolute;top:0;right:0;width:100%;text-align:right;
              display:block;font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;
              font-size:var(--fs,22px);line-height:1;letter-spacing:0;
-             color:var(--c1);text-shadow:none;opacity:0;
+             color:var(--c1);text-shadow:var(--sh2,none);opacity:0;
              will-change:transform,opacity;}
 
     /* ---- 逐词浮现：完全独立的一套，不借三列横移 ----
@@ -1439,14 +1439,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       w3.classList.toggle('fade', !!c3 && c3.getBoundingClientRect().height > w3.clientHeight+1);
     }
 
-    // ---- 间奏：字沉下去；逐词浮现这套用一列随机字把空档填住 ----
+    // ---- 间奏：字沉下去；逐词浮现这套用一串随机字把空档填住 ----
     // 取字优先用这首歌已经唱过的字，所以间奏里的碎字看起来不像乱码，仍像这首歌。
+    // 形态照祖玛那样：一串 12 颗珠子贴着底边长出来，头上一颗炸掉，整串往上合拢一格，
+    // 尾巴从屏幕底下再补一颗进来。所以它一直在「流」，不是一列钉死在那儿的字。
     const restCol=document.getElementById('restcol');
     const restPool=new Set();
-    const REST_FLY=0.60;      // 浮入时长(秒)
-    const REST_CRACK=0.34;    // 碎裂时长(秒)，与 SCATTER 对齐
-    const REST_GAP=0.40;      // 每隔多久散掉一个字、补上新的
-    let restActive=[], restNext=0, restSeat=0, restOn=false, restCell=30, restSeats=6, restLife=2.9;
+    const REST_SEATS=12;      // 链子长度：12 颗，大约半屏
+    const REST_STEP=0.46;     // 每隔多久咬掉头上一颗
+    const REST_SLIDE=0.30;    // 整串上移的时长（合拢那一下的手感）
+    let restChain=[], restNext=0, restOn=false, restCell=26;
 
     function restPoolAdd(chars){
       for(const c of chars){
@@ -1456,78 +1458,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     function pickRestChar(){
       const pool=restPool.size?Array.from(restPool):['嗯','啊','哦','唔','呀'];
-      const last=restActive.length?restActive[restActive.length-1].ch:'';
+      const last=restChain.length?restChain[restChain.length-1].ch:'';
       let c=pool[Math.floor(Math.random()*pool.length)], n=0;
       while(c===last && n++<8) c=pool[Math.floor(Math.random()*pool.length)];
       return c;
     }
-    function restSpill(seat, born){
+    function restNode(){
       const el=document.createElement('span');
       el.className='rg';
       const ch=pickRestChar();
       el.textContent=ch;
-      el.style.top=(seat*restCell)+'px';
       restCol.appendChild(el);
-      restActive.push({el:el,ch:ch,born:born,dying:false,steady:false});
+      restChain.push({el:el,ch:ch});
       return el;
     }
     function restBegin(p){
-      const h=restCol.clientHeight||w1.clientHeight||600;
       const fs=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs'))||22;
-      restCell=Math.round(fs*1.42);
-      // 座位数按可用高度铺开，整列字从上一直排到下
-      restSeats=Math.max(3,Math.min(22,Math.floor(h/restCell)));
-      restLife=restSeats*REST_GAP;     // 一个字的寿命 = 轮回到它被顶掉的时间
+      restCell=Math.round(fs*1.16);       // 珠子挨着排，不留大空档
+      restCol.style.height=(REST_SEATS*restCell)+'px';
       restCol.textContent='';
-      restActive=[]; restSeat=0; restOn=true;
+      restChain=[]; restOn=true;
       restCol.classList.add('on');
-      // 先把整列填满：每个字的「年龄」按位置错开，
-      // 所以间奏一开始就是一整列字，随后从顶部开始一个一个散掉、底部补新的。
-      for(let k=0;k<restSeats;k++){
-        const el=restSpill(k, p-(restSeats-1-k)*REST_GAP);
-        el.style.transition='opacity .36s ease';
-        requestAnimationFrame(()=>{ el.style.opacity='0.94'; });
+      for(let k=0;k<REST_SEATS;k++){
+        const el=restNode();
+        el.style.transition='none';
+        el.style.transform='translateY('+(k*restCell)+'px)';
+        el.style.opacity='0.94';
       }
-      restNext=p+REST_GAP;
+      restNext=p+0.22;      // 一进来就先咬掉一颗，让人看到它是在动的
     }
     function restEnd(){
       if(!restOn) return;
       restOn=false;
       restCol.classList.remove('on');
       restCol.textContent='';
-      restActive=[];
+      restChain=[];
+    }
+    function restStep(){
+      // 头上一颗炸开；碎片已经复制出去了，本体立刻让位（不能走淡出过渡，否则和碎片叠成重影）
+      const head=restChain.shift();
+      if(head){
+        burstWord(head.el,0.94);
+        head.el.style.transition='none';
+        head.el.style.opacity='0';
+        head.el.remove();
+      }
+      // 剩下的整串往上合拢一格
+      for(let i=0;i<restChain.length;i++){
+        const el=restChain[i].el;
+        el.style.transition='transform '+REST_SLIDE+'s cubic-bezier(.22,.61,.36,1) .06s';
+        el.style.transform='translateY('+(i*restCell)+'px)';
+      }
+      // 尾巴从屏幕底下补一颗上来
+      const el=restNode();
+      el.style.transition='none';
+      el.style.transform='translateY('+(REST_SEATS*restCell)+'px)';
+      el.style.opacity='0';
+      requestAnimationFrame(()=>{
+        el.style.transition='transform '+REST_SLIDE+'s cubic-bezier(.22,.61,.36,1) .06s,'
+                         +'opacity .24s ease';
+        el.style.transform='translateY('+((REST_SEATS-1)*restCell)+'px)';
+        el.style.opacity='0.94';
+      });
     }
     function restTick(p){
-      if(!restOn) return;
+      if(!restOn || p<restNext) return;
+      // 拖进度跳太远：不补播中间那几颗，重新起算
+      if(p-restNext > REST_STEP*4){ restNext=p+REST_STEP; return; }
       let guard=0;
-      while(p>=restNext && guard++<4){
-        restSpill(restSeat%restSeats, restNext);
-        restSeat++;
-        restNext+=REST_GAP;
-      }
-      for(let i=restActive.length-1;i>=0;i--){
-        const it=restActive[i];
-        const age=p-it.born;
-        if(age<0) continue;
-        if(age<REST_FLY){
-          const k=age/REST_FLY, e=1-Math.pow(1-k,3);
-          it.el.style.transform='translateY('+((1-e)*restCell*1.7).toFixed(1)+'px)';
-          it.el.style.opacity=(0.94*e).toFixed(3);
-          it.steady=false;
-        } else if(!it.steady){
-          it.el.style.transform='translateY(0)';
-          it.el.style.opacity='0.94';
-          it.steady=true;
-        }
-        if(!it.dying && age>=restLife-REST_CRACK){
-          it.dying=true;
-          burstWord(it.el,0.94);
-          // 碎片已经复制出去了，本体立刻让位——不能走淡入过渡，否则会和碎片叠成重影
-          it.el.style.transition='none';
-          it.el.style.opacity='0';
-        }
-        if(age>=restLife){ it.el.remove(); restActive.splice(i,1); }
-      }
+      while(p>=restNext && guard++<4){ restStep(); restNext+=REST_STEP; }
     }
 
     function hideDots(){
