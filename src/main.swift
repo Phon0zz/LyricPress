@@ -1018,6 +1018,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     body[data-layout="reveal"] .col.lit .w.done,
     body[data-layout="reveal"] .col.lit .w.hot{
         color:var(--c1);-webkit-text-fill-color:currentColor;background-image:none;filter:none;}
+    /* ---- 切句退场：旧句在浮层里碎掉，本体立刻换新句 ----
+       浮层用 fixed，碎片坐标直接取 viewport 坐标，不参与任何列的布局；
+       文字样式单独声明，不继承列上的 writing-mode，避免被排成横排。 */
+    #ghost{position:fixed;left:0;top:0;width:100%;height:100%;
+           pointer-events:none;z-index:9;will-change:transform;}
+    #ghost .frag{position:absolute;overflow:hidden;
+           transform:translate(0,0);opacity:1;
+           will-change:transform,opacity;}
+    #ghost .frag > span{position:absolute;left:0;
+           writing-mode:vertical-rl;text-orientation:mixed;
+           font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;
+           font-size:var(--fs,22px);letter-spacing:.08em;line-height:1.15;
+           white-space:nowrap;color:var(--c1);text-shadow:var(--sh);
+           -webkit-text-fill-color:currentColor;}
     </style></head><body data-kind="idle">
     <div id="wrap">
       <div id="strip">
@@ -1086,6 +1100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       const changed = (layoutMode!==n);
       layoutMode=n;
       document.body.dataset.layout=n;
+      clearGhost();      // 切换排版时正在退场的碎片不属于任何一套，直接收掉
       if(changed && kind==='lyrics' && lastState){
         lastIdx=-100;
         render(lastState);
@@ -1106,6 +1121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       if(playing===false){
         paused=true;
         syncPos=p; syncAt=performance.now();
+        clearGhost();    // 暂停时把还在散的碎片收掉，画面干净
         if(kind==='lyrics'){ paintAt(p); paintScroll(p); updateRest(p); }
         return;
       }
@@ -1366,6 +1382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     function placeNow(s){
       stopSlide();
+      clearGhost();      // 拖进度、切歌：正在散的碎片一律清掉，不留残影
       hideDots();
       applySlots(s);
     }
@@ -1392,28 +1409,100 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }, SLIDE+10);
     }
 
-    // 浮现模式换句：没有横向位移，也没有下一句顶进来。
-    // 旧句迅速淡掉，同一列原地换上新内容——新句本来就是空白的，
-    // 词一个个从屏幕下方升上来，自己把句子拼出来。
+    // ---- 切句退场：先整体上浮蓄力，再逐字炸成三段向上散开 ----
+    // 旧句被复制到一个 fixed 浮层里退场，本体立刻换成新句：退场和入场并行，
+    // 歌词节奏一点不耽误，也不会出现半秒空白。
+    const FRAG=3;        // 每个字切成几段
+    const LIFT=80;       // 蓄力时长(ms)
+    const LIFT_PX=9;     // 蓄力上浮距离
+    const STAGGER=7;     // 相邻字的起爆间隔(ms)
+    const SCATTER=340;   // 单段散开时长(ms)
+    let ghostTimer=0;
+
+    function clearGhost(){
+      if(ghostTimer){ clearTimeout(ghostTimer); ghostTimer=0; }
+      const g=document.getElementById('ghost');
+      if(g) g.remove();
+    }
+
+    function shatterExit(){
+      clearGhost();
+      if(kind!=='lyrics') return;
+      // 只抓已经露过面的词：还没出现的词位置在起飞线上，不该跟着碎
+      // 亮度要乘上整列本身的不透明度：间奏时整列只有 0.10，碎片不能按全亮飞出来
+      const base=parseFloat(getComputedStyle(litEl).opacity||'1');
+      const words=[];
+      for(const el of litEl.querySelectorAll('.w')){
+        if(el.classList.contains('sp')) continue;
+        const op=parseFloat(getComputedStyle(el).opacity||'0')*base;
+        if(!(op>0.04)) continue;
+        words.push({el:el, r:el.getBoundingClientRect(), op:op});
+      }
+      if(!words.length) return;
+
+      const g=document.createElement('div');
+      g.id='ghost';
+      document.getElementById('wrap').appendChild(g);
+
+      const frags=[];
+      const n=words.length;
+      for(let i=0;i<n;i++){
+        const it=words[i], r=it.r;
+        const segH=r.height/FRAG;
+        for(let k=0;k<FRAG;k++){
+          const f=document.createElement('div');
+          f.className='frag';
+          f.style.left=r.left+'px';
+          f.style.top=(r.top+segH*k)+'px';
+          f.style.width=(r.width+1)+'px';
+          f.style.height=(segH+0.6)+'px';
+          const c=it.el.cloneNode(true);
+          c.removeAttribute('style');           // 丢掉飞行中的 transform，位置由碎片盒决定
+          c.style.top=(-segH*k)+'px';
+          c.style.opacity=it.op;
+          f.appendChild(c);
+          g.appendChild(f);
+          frags.push({f:f,i:i,k:k});
+        }
+      }
+
+      // 蓄力：整句轻轻抬起来，像被吸住再松开
+      g.style.transition='transform '+LIFT+'ms cubic-bezier(.2,.8,.3,1)';
+      requestAnimationFrame(()=>{ g.style.transform='translateY(-'+LIFT_PX+'px)'; });
+
+      // 起爆：从句子末尾往前，一段接一段向上散开
+      setTimeout(()=>{
+        for(const o of frags){
+          const f=o.f;
+          const back=(n-1-o.i);                        // 句尾先炸
+          const d=back*STAGGER + o.k*12;               // 上段比下段先走
+          const dx=(Math.random()-0.5)*26;
+          const dy=-(58 + Math.random()*72 + (FRAG-1-o.k)*10);
+          const rot=(Math.random()-0.5)*16;
+          f.style.transition='transform '+SCATTER+'ms cubic-bezier(.18,.72,.32,1) '+d+'ms,'
+                           + 'opacity '+(SCATTER-50)+'ms linear '+d+'ms';
+          f.style.transform='translate('+dx.toFixed(1)+'px,'+dy.toFixed(1)+'px)'
+                           +' rotate('+rot.toFixed(1)+'deg)';
+          f.style.opacity='0';
+        }
+      }, LIFT);
+
+      ghostTimer=setTimeout(clearGhost, LIFT+SCATTER+n*STAGGER+180);
+    }
+
+    // 浮现模式换句：旧句碎掉，本体原地立刻换成新句。
+    // 新句本来就是空白的，词一个个从下方升上来，自己把句子拼出来。
     function revealSwap(s){
-      pending=s;
       if(slideTimer){ clearTimeout(slideTimer); slideTimer=0; }
       strip.style.transition='none';
       strip.style.transform='translateX(0)';
       w3.classList.remove('in');
       w3.style.opacity='0';
       hideDots();
-      stage.style.transition='opacity 110ms ease';
-      stage.style.opacity='0';
-      slideTimer=setTimeout(()=>{
-        slideTimer=0;
-        const q=pending||s;
-        stage.style.transition='none';
-        applySlots(q);
-        void stage.offsetHeight;
-        stage.style.transition='opacity 160ms ease';
-        stage.style.opacity='1';
-      }, 118);
+      shatterExit();                 // 先把旧句抓进浮层，再换内容
+      stage.style.transition='none';
+      stage.style.opacity='1';
+      applySlots(s);
     }
 
     function render(s){
@@ -1425,6 +1514,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastIdx=-100;
         dimEl.textContent=s.cur||''; litEl.textContent='';
         stopSlide();
+        clearGhost();
         setText(w2, s.next); setText(w3, '');
         stage.style.transform='translateY(0)';
         w1.classList.remove('fade'); w2.classList.remove('fade'); w3.classList.remove('fade');
