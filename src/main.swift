@@ -998,6 +998,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     body[data-kind="title"] #curDim{color:var(--c1);letter-spacing:.14em;}
     body[data-kind="title"] #w2 .col{font-size:calc(var(--fs,22px) * .62);letter-spacing:.1em;}
     body[data-kind="idle"] .col{opacity:0;}
+    /* ---- 间奏字符流：只在逐词浮现这套里出现，用一列随机字把没有歌词的空档填住 ----
+       每个字自己从下方浮入、停一会儿、再炸成几段散掉，如此循环，直到下一句开唱。 */
+    #restcol{position:absolute;top:var(--pad,40px);right:var(--pad,40px);
+             width:calc(var(--cw,32px) + 2px);height:calc(100vh - var(--pad,40px) * 2);
+             pointer-events:none;display:none;}
+    body[data-layout="reveal"] #restcol.on{display:block;}
+    #restcol .rg{position:absolute;right:0;width:100%;text-align:right;
+             display:block;font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;
+             font-size:var(--fs,22px);line-height:1;letter-spacing:0;
+             color:var(--c1);text-shadow:none;opacity:0;
+             will-change:transform,opacity;}
 
     /* ---- 逐词浮现：完全独立的一套，不借三列横移 ----
        只留当前一列：左边那句预览、切句时的整条横移，在这里一律不出现。
@@ -1060,6 +1071,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         </div></div>
       </div>
       <div class="dots" id="dots"><i></i><i></i><i></i></div>
+      <div id="restcol"></div>
     </div>
     <script>window.__err=[];window.onerror=function(m,src,l,c){window.__err.push(m+' @'+l+':'+c);};</script>
     <script>
@@ -1119,6 +1131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       document.body.dataset.layout=n;
       clearGhost();      // 切换排版时正在退场的碎片不属于任何一套，直接收掉
       finishGlow();      // 扫到一半的光同样作废，别让字停在半暗
+      restEnd();         // 字符流只属于逐词浮现
       if(changed && kind==='lyrics' && lastState){
         lastIdx=-100;
         render(lastState);
@@ -1232,6 +1245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       glowSet.clear();   // 换句后旧词已不在 DOM 里，光跟着作废
       const chars=Array.from(text);
       charsArr=chars;
+      restPoolAdd(chars);        // 间奏用的随机字就从这个池子里取
       if(wt && wt.length===chars.length){ starts=wt.slice(); }
       else {
         const dur=Math.max(0.6,end-start);
@@ -1425,7 +1439,97 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       w3.classList.toggle('fade', !!c3 && c3.getBoundingClientRect().height > w3.clientHeight+1);
     }
 
-    // ---- 间奏：字沉下去，三颗点按进度点亮 ----
+    // ---- 间奏：字沉下去；逐词浮现这套用一列随机字把空档填住 ----
+    // 取字优先用这首歌已经唱过的字，所以间奏里的碎字看起来不像乱码，仍像这首歌。
+    const restCol=document.getElementById('restcol');
+    const restPool=new Set();
+    const REST_FLY=0.60;      // 浮入时长(秒)
+    const REST_CRACK=0.34;    // 碎裂时长(秒)，与 SCATTER 对齐
+    const REST_GAP=0.40;      // 每隔多久散掉一个字、补上新的
+    let restActive=[], restNext=0, restSeat=0, restOn=false, restCell=30, restSeats=6, restLife=2.9;
+
+    function restPoolAdd(chars){
+      for(const c of chars){
+        const cp=c.codePointAt(0)||0;
+        if(cp>=0x4E00 && cp<=0x9FA5) restPool.add(c);
+      }
+    }
+    function pickRestChar(){
+      const pool=restPool.size?Array.from(restPool):['嗯','啊','哦','唔','呀'];
+      const last=restActive.length?restActive[restActive.length-1].ch:'';
+      let c=pool[Math.floor(Math.random()*pool.length)], n=0;
+      while(c===last && n++<8) c=pool[Math.floor(Math.random()*pool.length)];
+      return c;
+    }
+    function restSpill(seat, born){
+      const el=document.createElement('span');
+      el.className='rg';
+      const ch=pickRestChar();
+      el.textContent=ch;
+      el.style.top=(seat*restCell)+'px';
+      restCol.appendChild(el);
+      restActive.push({el:el,ch:ch,born:born,dying:false,steady:false});
+      return el;
+    }
+    function restBegin(p){
+      const h=restCol.clientHeight||w1.clientHeight||600;
+      const fs=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs'))||22;
+      restCell=Math.round(fs*1.42);
+      // 座位数按可用高度铺开，整列字从上一直排到下
+      restSeats=Math.max(3,Math.min(22,Math.floor(h/restCell)));
+      restLife=restSeats*REST_GAP;     // 一个字的寿命 = 轮回到它被顶掉的时间
+      restCol.textContent='';
+      restActive=[]; restSeat=0; restOn=true;
+      restCol.classList.add('on');
+      // 先把整列填满：每个字的「年龄」按位置错开，
+      // 所以间奏一开始就是一整列字，随后从顶部开始一个一个散掉、底部补新的。
+      for(let k=0;k<restSeats;k++){
+        const el=restSpill(k, p-(restSeats-1-k)*REST_GAP);
+        el.style.transition='opacity .36s ease';
+        requestAnimationFrame(()=>{ el.style.opacity='0.94'; });
+      }
+      restNext=p+REST_GAP;
+    }
+    function restEnd(){
+      if(!restOn) return;
+      restOn=false;
+      restCol.classList.remove('on');
+      restCol.textContent='';
+      restActive=[];
+    }
+    function restTick(p){
+      if(!restOn) return;
+      let guard=0;
+      while(p>=restNext && guard++<4){
+        restSpill(restSeat%restSeats, restNext);
+        restSeat++;
+        restNext+=REST_GAP;
+      }
+      for(let i=restActive.length-1;i>=0;i--){
+        const it=restActive[i];
+        const age=p-it.born;
+        if(age<0) continue;
+        if(age<REST_FLY){
+          const k=age/REST_FLY, e=1-Math.pow(1-k,3);
+          it.el.style.transform='translateY('+((1-e)*restCell*1.7).toFixed(1)+'px)';
+          it.el.style.opacity=(0.94*e).toFixed(3);
+          it.steady=false;
+        } else if(!it.steady){
+          it.el.style.transform='translateY(0)';
+          it.el.style.opacity='0.94';
+          it.steady=true;
+        }
+        if(!it.dying && age>=restLife-REST_CRACK){
+          it.dying=true;
+          burstWord(it.el,0.94);
+          // 碎片已经复制出去了，本体立刻让位——不能走淡入过渡，否则会和碎片叠成重影
+          it.el.style.transition='none';
+          it.el.style.opacity='0';
+        }
+        if(age>=restLife){ it.el.remove(); restActive.splice(i,1); }
+      }
+    }
+
     function hideDots(){
       interlude=false;
       stage.classList.remove('rest');
@@ -1435,16 +1539,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     function updateRest(p){
       const span=nextT0-t1;
       const on=(span>=2.2) && p>t1-0.02;
+      const reveal=(layoutMode==='reveal');
       if(on!==interlude){
         interlude=on;
         stage.classList.toggle('rest', on);
-        dots.classList.toggle('on', on);
-        if(!on) for(const d of dotEls) d.classList.remove('on');
       }
-      if(!on) return;
+      // 逐词浮现这套里，中间那列已经被字符流占住了，三点让开
+      dots.classList.toggle('on', on && !reveal);
+      if(!on){
+        for(const d of dotEls) d.classList.remove('on');
+        restEnd();
+        return;
+      }
       const prog=Math.max(0,Math.min(1,(p-t1)/Math.max(0.1,span)));
       const lit=Math.min(3, 1+Math.floor(prog*3));
       for(let i=0;i<dotEls.length;i++) dotEls[i].classList.toggle('on', i<lit);
+      if(reveal){
+        if(!restOn) restBegin(p);
+        restTick(p);
+      } else restEnd();
     }
 
     // ---- 换句：整条带子右移一格，最右那列滑出窗口并淡掉 ----
@@ -1467,6 +1580,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     function applySlots(s){
       buildLine(s.cur||'', s.t0||0, s.t1||0, s.wt);
+      if(s.next) restPoolAdd(Array.from(s.next));   // 下一句的字先收进间奏用的池子
       setText(w2, s.next); setText(w3, s.next2);
       layoutChars(); measure(); setRiseVector();
       paintAt(nowPos()); paintScroll(nowPos());
@@ -1474,6 +1588,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     function placeNow(s){
       stopSlide();
       clearGhost();      // 拖进度、切歌：正在散的碎片一律清掉，不留残影
+      restEnd();         // 间奏字符流重新起算，免得停在旧的时刻上
       hideDots();
       applySlots(s);
     }
@@ -1514,6 +1629,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       if(ghostTimer){ clearTimeout(ghostTimer); ghostTimer=0; }
       const g=document.getElementById('ghost');
       if(g) g.remove();
+    }
+
+    function ghostLayer(){
+      let g=document.getElementById('ghost');
+      if(!g){ g=document.createElement('div'); g.id='ghost'; document.getElementById('wrap').appendChild(g); }
+      return g;
+    }
+
+    // 单个字碎裂：切成 FRAG 段各自往上散掉。
+    // 每片自带清理定时器，不用全局 ghostTimer——间奏里是一串字接连不断地炸。
+    function burstWord(el, op){
+      const r=el.getBoundingClientRect();
+      if(r.width<1 || r.height<1) return;
+      const g=ghostLayer();
+      const segH=r.height/FRAG;
+      for(let k=0;k<FRAG;k++){
+        const f=document.createElement('div');
+        f.className='frag';
+        f.style.left=r.left+'px';
+        f.style.top=(r.top+segH*k)+'px';
+        f.style.width=(r.width+1)+'px';
+        f.style.height=(segH+0.6)+'px';
+        const c=el.cloneNode(true);
+        c.removeAttribute('style');
+        c.style.top=(-segH*k)+'px';
+        // 间奏的字是整列宽、靠右画的，碎片盒只包住字本身，
+        // 不把对齐方式带过来的话，炸开的瞬间字会整体左移十来像素。
+        c.style.left='auto'; c.style.right='0'; c.style.width='100%';
+        c.style.opacity=op;
+        f.appendChild(c);
+        g.appendChild(f);
+        const dx=(Math.random()-0.5)*22;
+        const dy=-(44+Math.random()*58+(FRAG-1-k)*8);
+        const rot=(Math.random()-0.5)*14;
+        requestAnimationFrame(()=>{
+          f.style.transition='transform '+SCATTER+'ms cubic-bezier(.18,.72,.32,1),'
+                          +'opacity '+(SCATTER-60)+'ms linear';
+          f.style.transform='translate('+dx.toFixed(1)+'px,'+dy.toFixed(1)+'px)'
+                           +' rotate('+rot.toFixed(1)+'deg)';
+          f.style.opacity='0';
+        });
+        setTimeout(()=>{
+          f.remove();
+          if(g.parentNode && !g.children.length) g.remove();
+        }, SCATTER+150);
+      }
     }
 
     function shatterExit(){
@@ -1607,6 +1768,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         stopSlide();
         clearGhost();
         finishGlow();
+        restEnd();
         setText(w2, s.next); setText(w3, '');
         stage.style.transform='translateY(0)';
         w1.classList.remove('fade'); w2.classList.remove('fade'); w3.classList.remove('fade');
