@@ -346,7 +346,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 if code == -1743 { self.showAuthHint(); return }
                 if raw.isEmpty {
-                    self.isPlaying = false
+                    // 暂停：把位置冻在「暂停前一刻」的估计值上。
+                    // 直接置 false 会让 estimatedPosition 退回最后一次采样点，画面往回跳一格。
+                    if self.isPlaying {
+                        self.basePosition = self.estimatedPosition
+                        self.baseAt = Date()
+                        self.isPlaying = false
+                    }
                     return
                 }
                 let parts = raw.components(separatedBy: "\t")
@@ -408,8 +414,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let t1 = cur.endTime > cur.time ? cur.endTime : fallback
             push(cur: cur.text, next: next, kind: "lyrics", t0: cur.time, t1: t1, wt: cur.wt)
         }
-        // 每拍把时钟推给页面，让染色和滚动跟得上
-        web.evaluateJavaScript("setClock(\(pos));")
+        // 每拍把时钟推给页面，让染色和滚动跟得上；带上播放状态，暂停时页面才能冻结
+        web.evaluateJavaScript("setClock(\(pos), \(isPlaying ? "true" : "false"));")
 
         dbgTick += 1
         if dbgTick % 25 == 0 {
@@ -973,9 +979,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     function setColumns(on){ nextWrap.style.display = on?'':'none'; }
 
     // 时钟：Swift 每 0.12 秒推一次，页面自己插值补帧
-    let syncPos=0, syncAt=performance.now();
-    function setClock(p){ syncPos=p; syncAt=performance.now(); }
-    function nowPos(){ return syncPos + (performance.now()-syncAt)/1000; }
+    // 暂停时必须彻底冻结：否则页面还在往前跑，每 0.12 秒又被拉回同步值，
+    // 热字的字内进度就在「满—回零」之间来回冲刷，看着就是一闪一闪。
+    // 播放中也不无脑硬对齐：偏差小于 0.25 秒只软纠偏，避免每拍一次可见回跳。
+    let syncPos=0, syncAt=performance.now(), paused=false;
+    function setClock(p, playing){
+      if(playing===false){
+        paused=true;
+        syncPos=p; syncAt=performance.now();
+        if(kind==='lyrics'){ paintAt(p); paintScroll(p); }
+        return;
+      }
+      paused=false;
+      const t=performance.now();
+      const cur=syncPos+(t-syncAt)/1000;
+      const d=p-cur;
+      if(Math.abs(d)>0.25){ syncPos=p; syncAt=t; return; }   // 切歌、拖进度条：硬对齐
+      syncPos=cur+d*(d>0?0.5:0.15);                          // 日常采样：软纠偏，不回退
+      syncAt=t;
+    }
+    function nowPos(){ return paused ? syncPos : syncPos + (performance.now()-syncAt)/1000; }
 
     let starts=[], toks=[], tops=[], heights=[], kind='idle', t0=0, t1=0;
     let totalH=0, overflow=0, hotIdx=-1;
@@ -1141,7 +1164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     (function loop(){
-      if(kind==='lyrics'){ const p=nowPos(); paintAt(p); paintScroll(p); }
+      if(kind==='lyrics' && !paused){ const p=nowPos(); paintAt(p); paintScroll(p); }
       requestAnimationFrame(loop);
     })();
 
