@@ -999,22 +999,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     body[data-kind="title"] #w2 .col{font-size:calc(var(--fs,22px) * .62);letter-spacing:.1em;}
     body[data-kind="idle"] .col{opacity:0;}
 
-    /* ---- 逐词浮现：暗层不显示，亮层的词按唱到的时刻从下方浮上来落位 ----
-       未唱的词仍留在 DOM 里（占位已定），所以整句长短一开始就是固定的，
-       浮现时不会把前后字挤来挤去。 */
+    /* ---- 逐词浮现：完全独立的一套，不借三列横移 ----
+       只留当前一列：左边那句预览、切句时的整条横移，在这里一律不出现。
+       每个词在唱到的时刻从窗口下方升起，落到自己的格子里，句子从上往下拼起来。
+       未唱的词留在 DOM 里占位（不可见），所以句子长短一开始就定了，浮现时不会挤动。 */
+    body[data-layout="reveal"] #w2,
+    body[data-layout="reveal"] #w3{display:none !important;}
     body[data-layout="reveal"]:not([data-kind="title"]) #curDim{opacity:0;}
     body[data-layout="reveal"] .col.lit .w{
-        opacity:0;transform:translateY(.62em);
+        opacity:0;transform:translateY(var(--dy,45vh));
         transition:none;filter:none;background-image:none;}
     body[data-layout="reveal"] .col.lit .w.on{
         opacity:1;transform:translateY(0);
-        animation:tokIn .42s cubic-bezier(.16,.86,.30,1) both;}
+        animation:tokIn .66s cubic-bezier(.17,.84,.26,1) both;}
     /* 切换排版时可能残留扫描态的类，防御性地把它们拉回纯亮色 */
     body[data-layout="reveal"] .col.lit .w.done,
     body[data-layout="reveal"] .col.lit .w.hot{
         color:var(--c1);-webkit-text-fill-color:currentColor;background-image:none;filter:none;}
     @keyframes tokIn{
-        from{opacity:0;transform:translateY(.62em);}
+        from{opacity:0;transform:translateY(var(--dy,45vh));}
         to{opacity:1;transform:translateY(0);}
     }
     </style></head><body data-kind="idle">
@@ -1149,6 +1152,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if(tk.k==='sp'||!tk.el){ tops.push(null); heights.push(0); continue; }
         const r=tk.el.getBoundingClientRect();
         tops.push(r.top-base); heights.push(r.height||0);
+      }
+    }
+
+    // 浮现模式：算出每个词要从窗口下方多远处升上来（落位点越靠下，路程越短）
+    function setRiseDistances(){
+      const h=w1.clientHeight||window.innerHeight;
+      for(let i=0;i<toks.length;i++){
+        const tk=toks[i];
+        if(tk.k==='sp'||!tk.el) continue;
+        const t=tops[i];
+        if(t==null) continue;
+        tk.el.style.setProperty('--dy',Math.max(24,h-t+40).toFixed(0)+'px');
       }
     }
 
@@ -1304,7 +1319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     function applySlots(s){
       buildLine(s.cur||'', s.t0||0, s.t1||0, s.wt);
       setText(w2, s.next); setText(w3, s.next2);
-      layoutChars(); measure();
+      layoutChars(); measure(); setRiseDistances();
       paintAt(nowPos()); paintScroll(nowPos());
     }
     function placeNow(s){
@@ -1332,7 +1347,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         resetStrip();
         const q=pending||s;
         applySlots(q);
-      }, SLIDE+10);
+                    }, SLIDE+10);
+    }
+
+    // 浮现模式换句：没有横向位移，也没有下一句顶进来。
+    // 旧句迅速淡掉，同一列原地换上新内容——新句本来就是空白的，
+    // 词一个个从屏幕下方升上来，自己把句子拼出来。
+    function revealSwap(s){
+      pending=s;
+      if(slideTimer){ clearTimeout(slideTimer); slideTimer=0; }
+      strip.style.transition='none';
+      strip.style.transform='translateX(0)';
+      w3.classList.remove('in');
+      w3.style.opacity='0';
+      hideDots();
+      stage.style.transition='opacity 110ms ease';
+      stage.style.opacity='0';
+      slideTimer=setTimeout(()=>{
+        slideTimer=0;
+        const q=pending||s;
+        stage.style.transition='none';
+        applySlots(q);
+        void stage.offsetHeight;
+        stage.style.transition='opacity 160ms ease';
+        stage.style.opacity='1';
+      }, 118);
     }
 
     function render(s){
@@ -1355,7 +1394,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       const idx=(typeof s.idx==='number')?s.idx:-1;
       const cont=(idx>=0 && lastIdx>=0 && idx===lastIdx+1);
       lastIdx=idx;
-      if(cont) slideTo(s); else placeNow(s);
+      if(cont){ if(layoutMode==='reveal') revealSwap(s); else slideTo(s); } else placeNow(s);
     }
 
     function dbgProbe(){
