@@ -1331,7 +1331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if(k<0) k=0; else if(k>1) k=1;
         if(k>=1 && tk._k===1) continue;      // 已经落位，不用再写
         tk._k=k;
-        const e=1-Math.pow(1-k,3);            // 先快后慢
+        const e=1-Math.pow(1-k,4);            // 起手更冲，贴到句子上时明显慢下来
         const dy=dys[i]||0;
         tk.el.style.transform='translateY('+(dy*(1-e)).toFixed(1)+'px)';
         tk.el.style.opacity=(k<=0?0:(k<0.12?(k/0.12)*0.45:0.45+(k-0.12)/0.88*0.55)).toFixed(3);
