@@ -142,6 +142,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var panel: NSPanel!
     var web: WKWebView!
     var statusItem: NSStatusItem!
+    /// 摆放位置：水平 left/center/right，垂直 top/middle/bottom
+    var anchorH = "right"
+    var anchorV = "middle"
 
     var nowPlaying: NowPlaying?
     var lines: [LyricLine] = []
@@ -191,6 +194,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let t = UserDefaults.standard.string(forKey: "theme") { themeName = t }
         if let b = UserDefaults.standard.string(forKey: "halo") { halo = b }
+        if let h = UserDefaults.standard.string(forKey: "anchorH"), hNames.contains(h) { anchorH = h }
+        if let v = UserDefaults.standard.string(forKey: "anchorV"), vNames.contains(v) { anchorV = v }
 
         buildPanel()
         buildStatusItem()
@@ -221,17 +226,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return ceil(columnWidth() * cols + gap + haloPad() * 2)
     }
 
-    func targetFrame() -> NSRect {
+    func targetSize() -> NSSize {
         let screen = NSScreen.main ?? NSScreen.screens[0]
         let vf = screen.visibleFrame
         let pad = haloPad()
-        let w = windowWidth()
         let band = floor(vf.height * 0.76)
-        let h = band + pad * 2
-        // 文字右边缘仍停在离屏幕右缘 34pt 处；面板右边界被推到屏幕外，切边看不见
-        let x = vf.maxX - 34 - w + pad
-        let y = vf.minY + (vf.height - band) / 2 - pad
-        return NSRect(x: x, y: y, width: w, height: h)
+        return NSSize(width: windowWidth(), height: band + pad * 2)
+    }
+
+    /// 按「水平 + 垂直」两个锚点算窗口原点
+    func originFor(size: NSSize, on screen: NSScreen) -> NSPoint {
+        let vf = screen.visibleFrame
+        let pad = haloPad()
+        var x: CGFloat
+        switch anchorH {
+        case "left":   x = vf.minX + 34 - pad          // 文字左缘离屏左 34pt
+        case "center": x = vf.minX + (vf.width - size.width) / 2
+        default:       x = vf.maxX - 34 - size.width + pad  // 文字右缘离屏右 34pt
+        }
+        var y: CGFloat
+        switch anchorV {
+        case "top":    y = vf.maxY - size.height
+        case "bottom": y = vf.minY
+        default:       y = vf.minY + (vf.height - size.height) / 2
+        }
+        return NSPoint(x: x, y: y)
+    }
+
+    func targetFrame() -> NSRect {
+        let screen = NSScreen.main ?? NSScreen.screens[0]
+        let size = targetSize()
+        return NSRect(origin: originFor(size: size, on: screen), size: size)
     }
 
     func buildPanel() {
@@ -268,6 +293,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func screenChanged() {
+        panel.setFrame(targetFrame(), display: true)
+    }
+
+    // MARK: 位置
+
+    let hNames = ["left", "center", "right"]
+    let vNames = ["top", "middle", "bottom"]
+
+    @objc func setAnchorH(_ sender: NSMenuItem) {
+        anchorH = hNames[sender.tag]
+        UserDefaults.standard.set(anchorH, forKey: "anchorH")
+        rebuildMenuStates()
+        panel.setFrame(targetFrame(), display: true)
+    }
+
+    @objc func setAnchorV(_ sender: NSMenuItem) {
+        anchorV = vNames[sender.tag]
+        UserDefaults.standard.set(anchorV, forKey: "anchorV")
+        rebuildMenuStates()
         panel.setFrame(targetFrame(), display: true)
     }
 
@@ -723,6 +767,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         colsItem.state = showNext ? .on : .off
         menu.addItem(colsItem)
 
+        let posItem = NSMenuItem(title: "位置", action: nil, keyEquivalent: "")
+        let posMenu = NSMenu()
+        for (tag, title) in ["贴左", "居中", "贴右"].enumerated() {
+            let item = NSMenuItem(title: title, action: #selector(setAnchorH(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = tag
+            item.state = (hNames[tag] == anchorH) ? .on : .off
+            posMenu.addItem(item)
+        }
+        posMenu.addItem(.separator())
+        for (tag, title) in ["靠上", "垂直居中", "靠下"].enumerated() {
+            let item = NSMenuItem(title: title, action: #selector(setAnchorV(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = tag
+            item.state = (vNames[tag] == anchorV) ? .on : .off
+            posMenu.addItem(item)
+        }
+        posItem.submenu = posMenu
+        menu.addItem(posItem)
+
         menu.addItem(.separator())
         let reItem = NSMenuItem(title: "重新搜索歌词", action: #selector(refetch), keyEquivalent: "")
         reItem.target = self
@@ -793,6 +857,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let menu = statusItem.menu else { return }
         for item in menu.items {
             if item.title == "双列显示" { item.state = showNext ? .on : .off }
+            if item.title == "位置" {
+                for child in item.submenu?.items ?? [] {
+                    if child.action == #selector(setAnchorH) {
+                        child.state = (hNames[child.tag] == anchorH) ? .on : .off
+                    }
+                    if child.action == #selector(setAnchorV) {
+                        child.state = (vNames[child.tag] == anchorV) ? .on : .off
+                    }
+                }
+            }
+
             if let sub = item.submenu {
                 for child in sub.items {
                     if item.title == "字号" { child.state = (child.tag == Int(fontSize)) ? .on : .off }
@@ -842,8 +917,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     .colwrap.fade{-webkit-mask-image:linear-gradient(to bottom,
         rgba(0,0,0,0) 0%,rgba(0,0,0,.35) 3%,rgba(0,0,0,.86) 12%,#000 26%,#000 100%);
         -webkit-mask-size:600% 100%;-webkit-mask-position:50% 0;-webkit-mask-repeat:no-repeat;}
-    body[data-kind="title"] #curDim{color:var(--c1);letter-spacing:.14em;}
-    body[data-kind="title"] #next{font-size:calc(var(--fs,22px) * .62);letter-spacing:.1em;}
+    body[data-kind="title"] #curDim{color:var(--c1);letter-spacing:.14em;}    body[data-kind="title"] #next{font-size:calc(var(--fs,22px) * .62);letter-spacing:.1em;}
     body[data-kind="idle"] .col{opacity:0;}
     </style></head><body data-kind="idle">
     <div id="wrap">
