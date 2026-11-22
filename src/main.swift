@@ -1007,19 +1007,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     body[data-layout="reveal"] #w3{display:none !important;}
     body[data-layout="reveal"]:not([data-kind="title"]) #curDim{opacity:0;}
     body[data-layout="reveal"] .col.lit .w{
-        opacity:0;transform:translateY(var(--dy,44px));
+        opacity:0;transform:translateY(var(--dy,680px));
         transition:none;filter:none;background-image:none;}
-    body[data-layout="reveal"] .col.lit .w.on{
-        opacity:1;transform:translateY(0);
-        animation:tokIn .52s cubic-bezier(.20,.80,.28,1) both;}
     /* 切换排版时可能残留扫描态的类，防御性地把它们拉回纯亮色 */
     body[data-layout="reveal"] .col.lit .w.done,
     body[data-layout="reveal"] .col.lit .w.hot{
         color:var(--c1);-webkit-text-fill-color:currentColor;background-image:none;filter:none;}
-    @keyframes tokIn{
-        from{opacity:0;transform:translateY(var(--dy,44px));}
-        to{opacity:1;transform:translateY(0);}
-    }
     </style></head><body data-kind="idle">
     <div id="wrap">
       <div id="strip">
@@ -1124,6 +1117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let starts=[], toks=[], tops=[], heights=[], charsArr=[], kind='idle', t0=0, t1=0, nextT0=0;
     let totalH=0, overflow=0, hotIdx=-1, interlude=false;
     let leadAt=[];
+    let dys=[];
+    const RISE=0.9;
     let layoutMode='scan';
 
     // 一句话拆成三种单元：汉字一字，英文整词，空格只占位
@@ -1156,15 +1151,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
     }
 
-    // 每个词在「自己该待的位置」正下方固定一段距离处生成（此时不可见），
-    // 然后淡入、往上走，贴到句子末尾接上。句子就是这么一节一节长出来的。
+    // 起飞线：一条固定的水平线（y≈720），x 与字列完全对齐，所以只有垂直运动。
+    // 句子长到句尾逼近这条线时，就把线再往下推，保证它永远在本句之外（可以到屏幕外）。
     function setRiseVector(){
-      const fs=pxVar('--fs')||22;
-      const dist=Math.round(fs*2.0);
+      const base=w1.getBoundingClientRect().top;
+      let bottom=0;
+      for(let i=0;i<toks.length;i++){
+        const t=tops[i];
+        if(t==null) continue;
+        bottom=Math.max(bottom, t+(heights[i]||0));
+      }
+      const line=Math.max(720, base+bottom+120);
+      dys=[];
       for(let i=0;i<toks.length;i++){
         const tk=toks[i];
         if(tk.k==='sp'||!tk.el) continue;
-        tk.el.style.setProperty('--dy',dist+'px');
+        const t=tops[i];
+        if(t==null) continue;
+        const dy=Math.max(40,line-(base+t));
+        dys[i]=dy;
+        tk.el.style.setProperty('--dy',dy.toFixed(0)+'px');
       }
     }
 
@@ -1257,6 +1263,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // 逐词浮现：唱到哪，哪个词就从下方浮上来落到自己的位置上。
     // 用 class 切换（而不是逐帧改样式），浮现动画交给 CSS，拖回进度时直接消失不留尾。
+    // 逐词浮现：位置完全由歌词时钟算，不用 CSS 动画。
+    // 这样暂停时字会停在半空，拖进度条也能精确倒回去，不会自己跑完。
+    // 每个词从 y≈720 那条线上生成，垂直往上走到自己的格子；所有词时长相同。
     function paintReveal(p){
       if(hotIdx!==-1) hotIdx=-1;
       for(let i=0;i<toks.length;i++){
@@ -1265,10 +1274,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let s=leadAt[i];
         if(s===null||s===undefined) s=starts[tk.a];
         if(s===undefined) continue;
-        const on=(p>=s-0.015);
-        const has=tk.el.classList.contains('on');
-        if(on&&!has) tk.el.classList.add('on');
-        else if(!on&&has) tk.el.classList.remove('on');
+        let k=(p-s)/RISE;
+        if(k<0) k=0; else if(k>1) k=1;
+        if(k>=1 && tk._k===1) continue;      // 已经落位，不用再写
+        tk._k=k;
+        const e=1-Math.pow(1-k,3);            // 先快后慢
+        const dy=dys[i]||0;
+        tk.el.style.transform='translateY('+(dy*(1-e)).toFixed(1)+'px)';
+        tk.el.style.opacity=(k<=0?0:(k<0.12?(k/0.12)*0.45:0.45+(k-0.12)/0.88*0.55)).toFixed(3);
       }
     }
 
