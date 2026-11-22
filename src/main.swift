@@ -1000,10 +1000,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     body[data-kind="idle"] .col{opacity:0;}
     /* ---- 间奏字符流：只在逐词浮现这套里出现，用一串随机字把没有歌词的空档填住 ----
        形态是一串珠子：贴着窗口底边长出来，头上一颗炸掉，整串往上合拢一格，尾巴再补一颗。 */
-    #restcol{position:absolute;bottom:var(--pad,40px);right:var(--pad,40px);
+    #restcol{position:absolute;top:var(--pad,40px);right:var(--pad,40px);
              width:calc(var(--cw,32px) + 2px);height:auto;
              pointer-events:none;display:none;opacity:0;transition:opacity .45s ease;}
     body[data-layout="reveal"] #restcol.on{display:block;opacity:1;}
+    /* 珠链是从歌词同一行起手的，再叠着一句 10% 的残影就糊了——这套里让旧句整个退干净 */
+    body[data-layout="reveal"] #cstage.rest .col{opacity:0;}
     #restcol .rg{position:absolute;top:0;right:0;width:100%;text-align:right;
              display:block;font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;
              font-size:var(--fs,22px);line-height:1;letter-spacing:0;
