@@ -1007,17 +1007,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     body[data-layout="reveal"] #w3{display:none !important;}
     body[data-layout="reveal"]:not([data-kind="title"]) #curDim{opacity:0;}
     body[data-layout="reveal"] .col.lit .w{
-        opacity:0;transform:translateY(var(--dy,120px));
+        opacity:0;transform:translateY(var(--dy,44px));
         transition:none;filter:none;background-image:none;}
     body[data-layout="reveal"] .col.lit .w.on{
         opacity:1;transform:translateY(0);
-        animation:tokIn .78s cubic-bezier(.22,.72,.28,1) both;}
+        animation:tokIn .52s cubic-bezier(.20,.80,.28,1) both;}
     /* 切换排版时可能残留扫描态的类，防御性地把它们拉回纯亮色 */
     body[data-layout="reveal"] .col.lit .w.done,
     body[data-layout="reveal"] .col.lit .w.hot{
         color:var(--c1);-webkit-text-fill-color:currentColor;background-image:none;filter:none;}
     @keyframes tokIn{
-        from{opacity:0;transform:translateY(var(--dy,120px));}
+        from{opacity:0;transform:translateY(var(--dy,44px));}
         to{opacity:1;transform:translateY(0);}
     }
     </style></head><body data-kind="idle">
@@ -1156,23 +1156,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
     }
 
-    // 浮现模式的起飞线：就贴在这一句的下面（不是窗口底、更不是屏幕角落）。
-    // 整句的字都从这条线往上走到各自的位置，越靠上的字走的路越长，
-    // 看起来就是句子从底下一点点长出来。
+    // 每个词在「自己该待的位置」正下方固定一段距离处生成（此时不可见），
+    // 然后淡入、往上走，贴到句子末尾接上。句子就是这么一节一节长出来的。
     function setRiseVector(){
-      let bottom=0;
-      for(let i=0;i<toks.length;i++){
-        const t=tops[i];
-        if(t==null) continue;
-        bottom=Math.max(bottom, t+(heights[i]||0));
-      }
-      const line=bottom+26;
+      const fs=pxVar('--fs')||22;
+      const dist=Math.round(fs*2.0);
       for(let i=0;i<toks.length;i++){
         const tk=toks[i];
         if(tk.k==='sp'||!tk.el) continue;
-        const t=tops[i];
-        if(t==null) continue;
-        tk.el.style.setProperty('--dy',Math.max(18,line-t).toFixed(0)+'px');
+        tk.el.style.setProperty('--dy',dist+'px');
       }
     }
 
