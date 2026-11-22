@@ -932,16 +932,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     .col.dim{color:var(--c2);text-shadow:var(--sh2,none);}
     /* 亮字层：逐字/逐词独立点亮，不用任何遮罩，所以不会再出现矩形边界 */
     .col.lit{position:absolute;top:0;right:0;color:var(--c1);text-shadow:none;}
-    .col.lit .w{opacity:0;}
+    .col.lit .w{opacity:0;
+         /* 三层阴影的数量和参数与 .hot 完全一致，只有颜色透明度不同，
+            这样「热字去光」和「下一个字亮起」可以插值过渡，光不会断掉 */
+         filter:drop-shadow(0 0 .07em rgba(255,255,255,0))
+                drop-shadow(0 0 .20em rgba(255,255,255,0))
+                drop-shadow(0 0 .48em rgba(255,255,255,0));
+         transition:filter .20s ease;}
     .col.lit .w.done{opacity:1;}
-    /* 正在唱的那一个：字内上下渐变，上半已亮下半还暗，交界留 5px 柔化 */
+    /* 正在唱的那一个：交界线上方是一条最亮的白光刃，往下随进度扫；
+       字底停在普通亮色，所以唱完的那一刻字色不跳变，只有光慢慢退掉。 */
     .col.lit .w.hot{opacity:1;color:transparent;
          background-image:linear-gradient(to bottom,
-             var(--c1) 0,var(--c1) calc(var(--py,0px) - 5px),
-             rgba(0,0,0,0) var(--py,0px));
+             var(--c1) 0,
+             var(--c1) calc(var(--py,0px) - 11px),
+             var(--sp, #fff) calc(var(--py,0px) - 5px),
+             var(--sp, #fff) calc(var(--py,0px) - 1px),
+             var(--c1) var(--py,0px),
+             rgba(255,255,255,0) calc(var(--py,0px) + 6px));
          -webkit-background-clip:text;background-clip:text;
          -webkit-text-fill-color:transparent;
-         filter:drop-shadow(0 0 .16em var(--glow));}
+         filter:drop-shadow(0 0 .07em var(--hl,rgba(255,255,255,.85)))
+                drop-shadow(0 0 .20em var(--glow))
+                drop-shadow(0 0 .48em var(--glow));}
     .colwrap.fade{-webkit-mask-image:linear-gradient(to bottom,
         rgba(0,0,0,0) 0%,rgba(0,0,0,.35) 3%,rgba(0,0,0,.86) 12%,#000 26%,#000 100%);
         -webkit-mask-size:600% 100%;-webkit-mask-position:50% 0;-webkit-mask-repeat:no-repeat;}
@@ -974,9 +987,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     <script>window.__err=[];window.onerror=function(m,src,l,c){window.__err.push(m+' @'+l+':'+c);};</script>
     <script>
     const themes={
-      ink:{c1:'rgba(255,255,255,.97)',c2:'rgba(255,255,255,.42)',g:'rgba(255,255,255,.50)'},
-      paper:{c1:'rgba(28,26,24,.95)',c2:'rgba(28,26,24,.38)',g:'rgba(28,26,24,.30)'},
-      jade:{c1:'rgba(198,244,228,.97)',c2:'rgba(198,244,228,.42)',g:'rgba(198,244,228,.55)'}
+      ink:{c1:'rgba(255,255,255,.97)',c2:'rgba(255,255,255,.42)',g:'rgba(255,255,255,.50)',
+           s:'#ffffff',hl:'rgba(255,255,255,.86)'},
+      paper:{c1:'rgba(28,26,24,.95)',c2:'rgba(28,26,24,.38)',g:'rgba(28,26,24,.30)',
+           s:'rgba(16,14,12,1)',hl:'rgba(0,0,0,.50)'},
+      jade:{c1:'rgba(198,244,228,.97)',c2:'rgba(198,244,228,.42)',g:'rgba(198,244,228,.55)',
+           s:'rgba(242,255,251,1)',hl:'rgba(214,255,247,.90)'}
     };
     const halos={
       none:'none',
@@ -1003,6 +1019,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       s.setProperty('--c1',t.c1);
       s.setProperty('--c2',t.c2);
       s.setProperty('--glow',t.g);
+      s.setProperty('--sp',t.s||t.c1);
+      s.setProperty('--hl',t.hl||t.g);
       s.setProperty('--sh',halos[curHalo]||halos.ink);
       s.setProperty('--sh2',halos2[curHalo]||halos2.ink);
     }
@@ -1045,7 +1063,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     function nowPos(){ return paused ? syncPos : syncPos + (performance.now()-syncAt)/1000; }
 
-    let starts=[], toks=[], tops=[], heights=[], kind='idle', t0=0, t1=0, nextT0=0;
+    let starts=[], toks=[], tops=[], heights=[], charsArr=[], kind='idle', t0=0, t1=0, nextT0=0;
     let totalH=0, overflow=0, hotIdx=-1, interlude=false;
 
     // 一句话拆成三种单元：汉字一字，英文整词，空格只占位
@@ -1084,6 +1102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       litEl.textContent='';
       hotIdx=-1;
       const chars=Array.from(text);
+      charsArr=chars;
       if(wt && wt.length===chars.length){ starts=wt.slice(); }
       else {
         const dur=Math.max(0.6,end-start);
@@ -1112,10 +1131,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return Math.max(starts[i]+0.30, t1);
     }
 
-    // 一个单元唱到哪：同词内字符时间相同就往后找真正更晚的那个
+    // 一个单元唱到哪：同词内字符时间相同就往后找真正更晚的那个。
+    // 空格不算「唱完」——光要一直留到下一个真正有声音的字开口，否则每过一个空格就闪一下。
     function endOfTok(tk,s){
       let j=tk.b;
-      while(j<starts.length && starts[j]<=s+0.001) j++;
+      while(j<starts.length && (starts[j]<=s+0.001 || charsArr[j]===' ' || charsArr[j]==='　')) j++;
       if(j<starts.length) return starts[j];
       return Math.max(s+0.30,t1);
     }
@@ -1245,7 +1265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       const k=s.kind||'idle';
       if(k!=='lyrics'){
         kind=k; document.body.dataset.kind=kind;
-        starts=[]; toks=[]; tops=[]; heights=[]; totalH=0; overflow=0; hotIdx=-1;
+        starts=[]; toks=[]; tops=[]; heights=[]; charsArr=[]; totalH=0; overflow=0; hotIdx=-1;
         lastIdx=-100;
         dimEl.textContent=s.cur||''; litEl.textContent='';
         stopSlide();
