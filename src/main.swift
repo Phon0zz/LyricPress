@@ -1040,16 +1040,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         color:transparent;
         background-image:linear-gradient(to bottom,
             var(--c1) 0,
-            var(--c1) calc(var(--py,0px)),
-            var(--sp,#fff) calc(var(--py,0px) + 1px),
-            var(--sp,#fff) calc(var(--py,0px) + 7px),
-            var(--cd,var(--c1)) calc(var(--py,0px) + 8px),
+            var(--c1) calc(var(--py,0px) - 9px),
+            var(--sp,#fff) calc(var(--py,0px)),
+            var(--cd,var(--c1)) calc(var(--py,0px) + 11px),
             var(--cd,var(--c1)) 100%);
         -webkit-background-clip:text;background-clip:text;
         -webkit-text-fill-color:transparent;
-        filter:drop-shadow(0 0 .10em var(--hlg,transparent))
-               drop-shadow(0 0 .26em var(--glw,transparent))
-               drop-shadow(0 0 .52em var(--glw,transparent));}
+        text-shadow:0 0 .10em var(--hlg,transparent),
+                   0 0 .28em var(--glw,transparent),
+                   0 0 .58em var(--glw,transparent);}
     </style></head><body data-kind="idle">
     <div id="wrap">
       <div id="strip">
@@ -1119,6 +1118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       layoutMode=n;
       document.body.dataset.layout=n;
       clearGhost();      // 切换排版时正在退场的碎片不属于任何一套，直接收掉
+      finishGlow();      // 扫到一半的光同样作废，别让字停在半暗
       if(changed && kind==='lyrics' && lastState){
         lastIdx=-100;
         render(lastState);
@@ -1141,6 +1141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         syncPos=p; syncAt=performance.now();
         clearGhost();    // 暂停时把还在散的碎片收掉，画面干净
         if(kind==='lyrics'){ paintAt(p); paintScroll(p); updateRest(p); }
+        finishGlow();    // 扫到一半的光就地收尾，别让字停在半暗
         return;
       }
       paused=false;
@@ -1228,7 +1229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       dimEl.textContent='';
       litEl.textContent='';
       hotIdx=-1;
-      glowIdx=-1;      // 换句后旧的光不属于新词，重新开始
+      glowSet.clear();   // 换句后旧词已不在 DOM 里，光跟着作废
       const chars=Array.from(text);
       charsArr=chars;
       if(wt && wt.length===chars.length){ starts=wt.slice(); }
@@ -1338,10 +1339,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       paintGlow(p);
     }
 
-    // 最新落位的那个词带一道扫光：白光从字头扫到字尾，光晕同步退去。
-    // 同一时刻只有最新的一个词有光——下一个词落位时，前一个立刻交出去。
-    const SWEEP=0.42;      // 扫光时长(秒)，词间距更短时自动压缩，保证扫得完
-    let glowIdx=-1;
+    // 落位的词带一道扫光：字从暗被光填满，光晕同步退去。
+    // 每个词的扫光时长固定（不按词间距压缩），所以快歌慢歌节奏一致；
+    // 相邻两个词的光可以短暂并存，前一个扫完自然收掉，不会在交接的一瞬间被硬掐成一次闪烁。
+    const SWEEP=0.46;
+    const glowSet=new Map();   // el -> {i, bt}，同时最多两三个
+    function resetGlowEl(el){
+      el.classList.remove('glow');
+      el.style.removeProperty('--py'); el.style.removeProperty('--cd');
+      el.style.removeProperty('--hlg'); el.style.removeProperty('--glw');
+    }
+    // 把还在扫的光全部收尾（暂停、拖进度、换排版时用，避免字停在半暗）
+    function finishGlow(){
+      for(const el of glowSet.keys()) resetGlowEl(el);
+      glowSet.clear();
+    }
     // 按比例压暗一个颜色（主题里的光晕是 rgba 字符串）
     function fadeCol(s,a){
       if(!s) return 'transparent';
@@ -1352,50 +1364,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return 'rgba('+p[0]+','+p[1]+','+p[2]+','+(p[3]*a).toFixed(3)+')';
     }
     function paintGlow(p){
-      let best=-1, bt=-1e9;
+      if(kind!=='lyrics' || layoutMode!=='reveal'){ if(glowSet.size) finishGlow(); return; }
+      // 新落位、光还没起过的词，加入扫光队列。
+      // 每个词的光只定一次起点并记住（挂在元素上），之后不再重算——
+      // 否则「与在扫的光错开」这一步会被反复叠加，把早就扫完的词又推回队列里重亮一次。
       for(let i=0;i<toks.length;i++){
         const tk=toks[i];
         if(tk.k==='sp'||!tk.el) continue;
-        let s=leadAt[i];
-        if(s===null||s===undefined) s=starts[tk.a];
-        if(s===undefined) continue;
-        const done=s+RISE;                 // 落位时刻
-        if(p>=done && done>bt){ best=i; bt=done; }
+        if(tk.el.__glowAt===undefined){
+          let s=leadAt[i];
+          if(s===null||s===undefined) s=starts[tk.a];
+          if(s===undefined) continue;
+          let done=s+RISE;                       // 落位时刻
+          // 开头的词可能都「没有前一个词可提前」，会撞在同一刻。
+          // 撞上了就往后让一档，免得两个字一起暗、一起亮。
+          let near=-1;
+          for(let j=0;j<toks.length;j++){
+            const o=toks[j].el;
+            if(!o||o===tk.el||o.__glowAt===undefined) continue;
+            if(Math.abs(o.__glowAt-done)<0.07) near=Math.max(near,o.__glowAt);
+          }
+          if(near>0) done=near+0.07;
+          tk.el.__glowAt=done;
+        }
+        const bt=tk.el.__glowAt;
+        if(!glowSet.has(tk.el) && p>=bt && p<bt+SWEEP) glowSet.set(tk.el,{i:i,bt:bt});
       }
-      if(glowIdx>=0 && glowIdx!==best && toks[glowIdx] && toks[glowIdx].el){
-        const o=toks[glowIdx].el;
-        o.classList.remove('glow');
-        o.style.removeProperty('--py'); o.style.removeProperty('--cd');
-        o.style.removeProperty('--hlg'); o.style.removeProperty('--glw');
+      const th=themes[curTheme]||themes.ink;
+      for(const [el,g] of [...glowSet]){
+        if(!el.isConnected){ glowSet.delete(el); continue; }
+        const u=(p-g.bt)/SWEEP;
+        if(u>1 || u<0){ resetGlowEl(el); glowSet.delete(el); continue; }
+        if(!el.classList.contains('glow')) el.classList.add('glow');
+        const h=heights[g.i]||22;
+        const ga=Math.max(0,1-u*1.15);           // 光晕全程缓慢退去，不提前断
+        // 起手那一瞬整字还是亮的，随后才压暗——不然字落位会「啪」地暗一下再被点亮。
+        // 光带同时从字头下来，看着就是光追着暗区把它填满。
+        const cdA=0.50+0.50*Math.max(0,1-u/0.20);
+        // 起点在字头之外，终点越过字尾一整个羽化宽，保证收尾时整字已亮透
+        el.style.setProperty('--py',(-10+u*(h+36)).toFixed(1)+'px');
+        el.style.setProperty('--cd',fadeCol(th.c1,cdA));
+        el.style.setProperty('--hlg',ga>0?fadeCol(th.hl,ga):'transparent');
+        el.style.setProperty('--glw',ga>0?fadeCol(th.g,ga):'transparent');
       }
-      glowIdx=best;
-      if(best<0) return;
-      const el=toks[best].el;
-      // 下一个词的落位时刻，用来决定这一道扫光该多快扫完
-      let nd=Infinity;
-      for(let j=best+1;j<toks.length;j++){
-        if(toks[j].k==='sp'||!toks[j].el) continue;
-        let s2=leadAt[j];
-        if(s2===null||s2===undefined) s2=starts[toks[j].a];
-        if(s2===undefined) continue;
-        nd=s2+RISE; break;
-      }
-      const sw=Math.min(SWEEP, Math.max(0.18, (isFinite(nd)?nd-bt:SWEEP)));
-      const u=(p-bt)/sw;
-      if(u>1){
-        el.classList.remove('glow');
-        el.style.removeProperty('--py'); el.style.removeProperty('--cd');
-        el.style.removeProperty('--hlg'); el.style.removeProperty('--glw');
-        glowIdx=-1;
-        return;
-      }
-      if(!el.classList.contains('glow')) el.classList.add('glow');
-      const h=heights[best]||22;
-      const ga=Math.max(0,1-u*1.5), th=themes[curTheme]||themes.ink;
-      el.style.setProperty('--py',(-9+u*(h+18)).toFixed(1)+'px');
-      el.style.setProperty('--cd',fadeCol(th.c1,0.50));
-      el.style.setProperty('--hlg',fadeCol(th.hl,ga));
-      el.style.setProperty('--glw',fadeCol(th.g,ga));
     }
 
     // 长句：随唱到的位置把整列轻轻向上带，尾巴就露出来了
@@ -1595,6 +1606,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dimEl.textContent=s.cur||''; litEl.textContent='';
         stopSlide();
         clearGhost();
+        finishGlow();
         setText(w2, s.next); setText(w3, '');
         stage.style.transform='translateY(0)';
         w1.classList.remove('fade'); w2.classList.remove('fade'); w3.classList.remove('fade');
