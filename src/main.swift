@@ -1496,8 +1496,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #tear{position:fixed;left:0;top:0;width:100%;height:100%;
       pointer-events:none;z-index:4;}
     /* 收摞专用的一层。纸列在 #cards（z5），撕走层 #tear 在它下面（z4）——
-       换句时那一叠本来就散场了，被挡住不要紧；但间奏收摞是从最下面一张
-       一路穿过整列飞向顶端，压在 z4 就整段看不见。所以单开一层压在纸列上面。 */
+       换句时那一叠本来就散场了，被挡住不要紧；但间奏收摞要一路飞到顶端，
+       压在 z4 就整段看不见。所以单开一层压在纸列上面——
+       纸是从上往下一张张收的，飞行路线走的是已经空出来的位置，不会压住别的纸。 */
     #stow{position:fixed;left:0;top:0;width:100%;height:100%;
       pointer-events:none;z-index:7;}
     /* 撕走这一下拆成两层：外层 .flyw 只管位置、角度、大小，内层克隆的 .slip 只管淡化。
@@ -1536,18 +1537,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
        落定之后它才变回一张没有字的纸边。剪口也一并抹掉：
        百分比 polygon 切在 3.4px 上只剩锯齿。 */
     #stow .flyw.stow.flat .face{color:transparent !important;text-shadow:none !important;
-        background:#F5F1E8 !important;clip-path:none !important;filter:none;
+        background:var(--tone,#F5F1E8) !important;clip-path:none !important;filter:none;
         transition:color .18s linear,background-color .18s linear;}
+    /* 纸边自带的硬投影必须掐掉。.slip 上那道是 `3px 4px 0 rgba(0,0,0,.62)`，
+       硬边、不模糊；裁进 4px 高的壳里就剩右边一道黑竖条、底下一道黑线，
+       二十张摞起来是一片黑栅栏——看着就是几个长方形，不是一沓纸。 */
+    #stow .flyw.stow.flat .slip{box-shadow:none !important;}
+    /* 立体感交给壳：底下一道实线，再加一点柔影，像纸边压出来的印 */
+    #stow .flyw.stow.flat{box-shadow:0 1px 0 rgba(0,0,0,.12),
+        1px 1px 2px rgba(0,0,0,.10);}
+    /* 每张成色略差一点：一沓真纸不会是一条颜色。差 1~2% 就够看出层，
+       再多就成了条纹。用奇偶交替，省掉每张算一次随机色。 */
+
+    /* 每层纸边一暗一亮：底下压一条暗线，上面留一条高光。
+       只有暗线的话，层与层之间是「缝隙」；加上高光才像一张纸的厚度，
+       光打在纸边上方的那一线白。 */
     #stow .flyw.stow::after{content:'';position:absolute;left:0;right:0;bottom:0;
-      height:1px;background:rgba(0,0,0,.30);pointer-events:none;}
+      height:1px;background:rgba(0,0,0,.16);pointer-events:none;}
+    #stow .flyw.stow.flat::before{content:'';position:absolute;left:0;right:0;top:0;
+      height:1px;background:rgba(255,255,255,.85);pointer-events:none;}
+    /* 飞行中放大 4~6%：纸是被「抽起来」的，离眼睛近一点、影子散开一点，
+       和还躺在列里那些才有前后关系；不然一摞纸互相压着，看不出谁在动。 */
+    #stow .flyw.stow .slip{box-shadow:2px 3px 7px rgba(0,0,0,.34);}
     @keyframes cardstow{
-      0%{transform:translate(0,0) rotate(var(--r0,0deg)) scaleY(1);}
-      14%{transform:translate(calc(var(--sx,0px)*.16),calc(var(--sy,0px)*.10))
-            rotate(calc(var(--r0,0deg) + 2deg)) scaleY(1);}
+      0%{transform:translate(0,0) rotate(var(--r0,0deg)) scale(1) scaleY(1);}
+      18%{transform:translate(calc(var(--sx,0px)*.16),calc(var(--sy,0px)*.10))
+            rotate(calc(var(--r0,0deg) + 2deg)) scale(1.055) scaleY(1);}
       76%{transform:translate(var(--sx,0px),var(--sy,0px))
-            rotate(var(--r1,0deg)) scaleY(1);}
+            rotate(var(--r1,0deg)) scale(1.015) scaleY(1);}
       100%{transform:translate(var(--sx,0px),calc(var(--sy,0px) + 1px))
-            rotate(var(--r1,0deg)) scaleY(.10);}
+            rotate(var(--r1,0deg)) scale(1) scaleY(.10);}
     }
     /* ---- 一句太长时，顶上那几张叠成一摞 ----
        以前是压扁之后继续往上推，推出窗口就没了；现在收进摞里就不走了：
@@ -2273,15 +2292,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
        也试过让纸往下掉：单列竖排几乎顶满窗口，最后一张下方只剩 26 像素
        （左 48、右 31、上 37），任何「走出去」的动作都只有一眨眼，读起来就是消失。
        所以换个方向——往上收：
-         · 从最下面一张起，逐张飞到窗口顶端，落到这一句起头那张的位置；
-         · 每张落点比上一张高 3.4px，二十张正好堆出 68px 的一沓；
+         · 从最上面一张（起头字）起，逐张飞到窗口顶端，落到它原来的位置；
+         · 每张落点比上一张低 3.4px，二十张正好堆出 68px 的一沓；
          · 落定后去掉墨、压到纸厚的十分之一，只留一条纸边，像一沓纸的侧脸；
          · 整段收摞占间奏长度的 78%，剩下那截留给这沓纸自己待着。
        收齐之后屏幕上没有字了，只有那一沓纸边——这是「这一句被收好了」，
        不是「只剩一个字」：要留字就得挤在 71px 里每张 1.15px，叠出来看不见。 */
     let sinkQ=[], sunkN=0, sinkT0=0, sinkSpan=0, sinkOn=false;
     // 收摞：落点（x、y）和已经收上来几张——摞的厚度就靠它累
-    let stowX=0, stowY=0, stowN=0;
+    let stowX=0, stowY=0, stowW=0, stowN=0;
 
     function cardSinkReset(){
       if(!sinkOn && !sinkQ.length) return;
@@ -2307,9 +2326,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             : (slips[0] && slips[0].el.querySelector('.face'));
       if(cap){
         const cr=cap.getBoundingClientRect();
-        stowX=cr.left; stowY=cr.top;
+        stowX=cr.left; stowY=cr.top; stowW=cr.width;
       }else{
-        stowX=0; stowY=48;
+        stowX=0; stowY=48; stowW=0;
       }
       /* 长句折过的（顶上已经立着一摞），收起的新纸要压到那一摞下面去。
          直接盖上去会和折条打架：封面被二十条纸边切成一块黑楔子，
@@ -2333,23 +2352,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       const r=f.getBoundingClientRect();
       if(r.width<2||r.height<2) return;
       const k=stowN++;                 // 第几个被收（0 = 最下面那张）
-      // 横向错开：以摞的中线为准左右各摊一点，20 张摊开 14px，边上能数出层。
-      // 不能单向累加——那样整摞会一路歪到窗口右边去。
-      const tx=stowX - r.left + (k-(sinkQ.length-1)/2)*0.7 + (Math.random()*1.0-0.5);
+      const n0=sinkQ.length;
+      // 宽度统一：全用起头那张的宽度。每张按自己的宽度落位的话，右边会参差成
+      // 一排台阶——同一个摞里伸出来十几条长短不一的纸边，看着像梳子。
+      // 宽度也抖半分：完全等宽的二十条边像百叶窗，手码的纸不会那么齐。
+      const wid = (stowW>2 ? stowW : r.width) + (Math.random()*1.0-0.5);
+      // 横向只错开一点点：够让边上数得出层，又不至于歪出窗口
+      const tx=stowX - r.left + (k-(n0-1)/2)*0.35 + (Math.random()*0.6-0.3);
       // 每张占 3.4px：这是「看得出厚度」的下限，正好让 20 张填满顶部的 68px。
-      // 倒着排——先收的（最下面那张）落在摞底，最后收的起头字落在摞顶。
-      const ty=(stowY + (sinkQ.length-1-k)*3.4) - r.top;
+      // 顺序是「从上往下收」：先收的那张（起头字）落在最上面，之后一张张往下垒。
+      // 这样摞只长在已经空出来的位置上，绝不会压到还没收的纸——
+      // 从下往上收的话，摞会长在还站着的那几张纸头顶上，糊成一团。
+      // 位置抖 ±0.4：等距叠出来是二十条平行线，像百叶窗；手码的纸不会那么齐。
+      const ty=(stowY + k*3.4 + Math.random()*0.8-0.4) - r.top;
       const w=document.createElement('div');
       w.className='flyw stow';
       w.style.left=r.left+'px'; w.style.top=r.top+'px';
-      w.style.width=r.width+'px'; w.style.height=r.height+'px';
+      w.style.width=wid+'px'; w.style.height=r.height+'px';
       w.style.setProperty('--sx',tx.toFixed(1)+'px');
       w.style.setProperty('--sy',ty.toFixed(1)+'px');
+      // 成色三档随机：一沓纸不会是一条颜色，差 2~3% 就够看出层，再多成条纹
+      const TONES=['#F7F3EA','#F2EDE2','#EBE5D8'];
+      w.style.setProperty('--tone',TONES[Math.random()*TONES.length|0]);
       w.style.setProperty('--r0',s.rot.toFixed(1)+'deg');
       // 落进摞里要把角度收平，歪着摞不起来
       w.style.setProperty('--r1',(s.rot*0.25).toFixed(1)+'deg');
       // 行程越远飞得越久；下面几张距离最长，慢一点才看得出是在往上去
-      const dur=Math.min(1250,Math.max(660,520+0.55*Math.abs(ty)));
+      // 飞行时长收短一档。原来一张飞一秒多，而每 0.3 秒就起一张，
+      // 同一时刻空中有三四张全尺寸的纸压在纸列上，看着就是一团。
+      // 现在压到七八百毫秒，同屏最多两张，视线跟得住。
+      const dur=Math.min(780,Math.max(440,320+0.32*Math.abs(ty)));
       w.style.setProperty('--dur',dur.toFixed(0)+'ms');
       w.appendChild(cloneSlip(s, r.width, r.height));
       /* 落定这一刻换成真高度。
@@ -2389,7 +2421,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let want=Math.floor(Math.max(0,p-sinkT0-0.25)/step)+1;   // 起手先停四分之一秒，别一句唱完就急着收
         if(want>n) want=n;
         if(want<sunkN){ cardSinkRestore(); return; }    // 往回拖进度：把塌下去的纸扶回来
-        while(sunkN<want){ stowOne(sinkQ[n-1-sunkN]); sunkN++; }   // 从最下面那张开始收
+        while(sunkN<want){ stowOne(sinkQ[sunkN]); sunkN++; }   // 从最上面那张开始收
       }
       humLast(p);
     }
