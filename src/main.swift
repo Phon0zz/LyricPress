@@ -1288,12 +1288,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     body[data-layout="card"] #cstage.rest .col{opacity:0 !important;}
     #cards{position:absolute;top:var(--pad,40px);right:var(--pad,40px);
       display:flex;flex-direction:column;align-items:center;
-      width:calc(var(--fs,22px)*1.55);pointer-events:none;
+      width:calc((var(--fs,22px) + 2px)*1.55);pointer-events:none;
       z-index:5;will-change:transform;}
     /* 间奏时那一叠词已经唱完了，让位给钉在墙上的纸片；拖回去还能原样回来。
        这里用硬切不用过渡：这一下是「收走了」，淡出反而像还没唱完。 */
     #cards.hide{opacity:0;transition:none;}
+    /* 预告信的纸片整体比别的排版大 2：字号放在 .slip 上，
+       纸上的字是相对它的 em，撕走时的克隆（挂到 #tear 下）也继承同一档，不会缩水。 */
     .slip{position:relative;display:block;transform-origin:50% 50%;
+      font-size:calc(var(--fs,22px) + 2px);
       box-shadow:3px 4px 0 rgba(0,0,0,.62);will-change:transform,opacity;}
     #cards .slip{margin-top:calc(var(--fs,22px)*.02);}
     #cards .slip:first-child{margin-top:0;}
