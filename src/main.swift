@@ -1359,6 +1359,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     #tear .slip.diss{animation:cardfade var(--fd,300ms) var(--fdl,0ms) linear both;}
     @keyframes cardfade{0%{opacity:1;}100%{opacity:0;}}
+    /* ---- 一句太长时，顶上那张被挤出去 ----
+       不是「飞走」，是被窗口顶边压住：底边钉住、整张向上折成一条，
+       折出一道横痕，停一下，再滑出去淡掉。
+       transform-origin 放在底边，是因为纸已经有一半在窗口外了，
+       只有钉住底边往上折，折的过程才落在看得见的这一段里。 */
+    #tear .flyw.evictw{transform-origin:50% 0%;
+      animation:cardevict .38s cubic-bezier(.32,.06,.24,1) both;}
+    /* 挤出去的时候不要硬影：纸被压到只剩一成厚，3px 的阴影会变成一条粗灰杠，
+       压在下面那张新纸上像块脏东西。 */
+    #tear .evictw .slip{box-shadow:none;}
+    /* 三段：先压扁，停住让人看清「这张折起来了」，再被抽出去。
+       原点钉在顶边——纸本来就贴着窗口上沿，往下折成一条，折出来的那一截落在
+       窗口里；钉底边的话是往上缩，缩掉的部分直接出窗口，什么都看不见。 */
+    @keyframes cardevict{
+      0%{transform:translateY(0) scale(1,1);}
+      14%{transform:translateY(0) scale(1.02,.50);}
+      58%{transform:translateY(1px) scale(1.02,.47);}
+      100%{transform:translateY(-46px) scale(.96,.12);}
+    }
+    #tear .slip.foldout{animation:cardfade .12s linear .22s both;}
+    /* 折痕：一条白高光压一条暗影，才有「折过一次」的厚度。
+       光是一条黑线只是把纸划开，不像折。 */
+    #tear .crease{position:absolute;left:0;right:0;top:54%;height:2px;
+      background:linear-gradient(to bottom,rgba(255,255,255,.55) 0 1px,
+                 rgba(0,0,0,.5) 1px 2px);
+      pointer-events:none;
+      animation:cardcrease .38s linear both;}
+    @keyframes cardcrease{0%{opacity:0;}14%{opacity:.95;}58%{opacity:.65;}100%{opacity:0;}}
     /* ---- 彩蛋：一张纸被火烧掉 ----
        它不走飞行也不走淡出，换一条消亡路径：先被抽出半格停住，然后从下沿往上被裁掉，
        火舌踩着同一条裁切线一起长起来，最后一点火星窜出去。
@@ -2101,7 +2129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     const pinEl=document.getElementById('pin');
     const pinTitle=document.getElementById('pinTitle');
     const pinSub=document.getElementById('pinSub');
-    let slips=[], cardOverflow=0, pinMode='', pinTxt='';
+    let slips=[], cardAvail=0, pinMode='', pinTxt='';
     let stampOn=false, stampDone=false;      // 这一句要不要盖印、盖过了没有
     // 间奏的同心圆环阵先关掉（绪 2026-11-23：那个不满意，以后再说）。
     // 代码与样式都留着，把这里改成 true 就原样回来。
@@ -2161,7 +2189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     function buildCards(lineIdx){
       cardWrap.textContent='';
       slips=[];
-      cardOverflow=0;
+      cardAvail=0;
       cardWrap.style.transform='translateY(0)';
       if(!toks.length) return;
       const fs=pxVar('--fs')||22;
@@ -2220,10 +2248,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sl.style.opacity='0';
         sl.style.transform='translate('+dx+'px,'+(-fs*0.22).toFixed(1)+'px) rotate('+(rot+13).toFixed(1)+'deg) scale(1.18)';
         cardWrap.appendChild(sl);
-        slips.push({el:sl, ink:ink, fs:fs, rot:rot, dx:dx, tp:tp, io:[iox,ioy], k:-1});
+        // 高度量一次存下来：后面每帧算位移要用它，量 getBoundingClientRect 会被
+        // 正在跑的入场 transform 缩水，所以用 offsetHeight（不含变换），
+        // 再加一行 margin-top 的零头，否则一长串累加下来会差出小半张纸。
+        const hh=(sl.offsetHeight||fs*1.2)+fs*0.02;
+        slips.push({el:sl, ink:ink, fs:fs, rot:rot, dx:dx, tp:tp, io:[iox,ioy], k:-1, h:hh});
       }
-      const avail=window.innerHeight-pxVar('--pad')*2;
-      cardOverflow=Math.max(0, cardWrap.scrollHeight-avail);
+      cardAvail=Math.max(0, window.innerHeight-pxVar('--pad')*2);
     }
     // 全部由歌词时钟算：暂停会冻在半空，拖回去纸片会自己缩回没贴的状态。
     function paintCard(p){
@@ -2254,11 +2285,87 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         const last=slips[slips.length-1];
         if(last.k>=1){ stampDone=true; addStamp(last); }
       }
-      if(cardOverflow>0.5){
-        let prog=t1>t0?(p-t0)/(t1-t0):1;
-        prog=Math.max(0,Math.min(1,prog));
-        cardWrap.style.transform='translateY('+(-cardOverflow*prog).toFixed(1)+'px)';
+      if(cardAvail>0) refitCards();
+    }
+    /* 一句太长，纸片列就顶出窗口。以前这里按句子的演唱进度把整列匀速往上推
+       （translateY(-溢出量 * prog)），句子唱到一半就已经在滚，唱到句末位移最大，
+       最上面那张被窗口硬切成直角——这就是长句看起来「上面被削掉」的原因。
+       现在改成按需让位：
+         · 位移永远等于「已经贴上的纸总高 - 可见高度」，也就是让最后一张刚好贴在窗口底；
+         · 新纸每贴下来一张，总高涨一张，整列才跟着上推一格，不再匀速滚；
+         · 顶到看不见的那张，压扁挤出去，从 slips 里摘掉，总高减一张、位移同时退一张 ——
+           这两件事同帧相抵，剩下的纸原地不动，不会跳。
+       高度用 k 加权，所以整列是随着纸「贴下来」一起走的，拖进度条也会跟着回退。 */
+    function refitCards(){
+      let H=0;
+      for(let i=0;i<slips.length;i++){
+        const s=slips[i];
+        const kk=s.k<0?0:(s.k>1?1:s.k);
+        H+=s.h*kk;
       }
+      let shift=Math.max(0, H-cardAvail);
+      const padV=pxVar('--pad')||40;
+      // 什么时候挤：这张纸的上沿刚好顶到窗口上沿（shift 追平顶部留白）。
+      // 这是唯一「挤掉它、剩下的纸不跳」的时机——挤掉一张等于 DOM 上移一张、
+      // 位移退回一张，两者必须在这里正好相抵。再早挤会顿，再晚挤纸就被切了。
+      // 一次最多三张：长句后半段可能一次贴上来好几张，但一次全挤会叠成一团。
+      let guard=0;
+      while(slips.length>1 && guard++<3){
+        const s=slips[0];
+        if(s.k<1) break;                    // 还在贴的不动，动了等于把半空中的纸撕掉
+        if(shift<padV) break;               // 还整个露在窗口里，先不挤
+        evictCard(s, guard-1);
+        slips.shift();
+        H-=s.h;
+        shift=Math.max(0, H-cardAvail);
+      }
+      cardWrap.style.transform='translateY('+(-shift).toFixed(1)+'px)';
+    }
+    /* 把一张纸从顶上挤走：克隆进浮层做压扁，本体立刻摘掉。
+       不能直接给 .slip 加动画——它的 transform 每帧被入场动画写死，
+       两条动画抢同一个属性，谁后写谁生效。
+       ord 是同一次挤出的第几张，用来错峰：一次挤三张时依次压下去，不是同时。 */
+    function evictCard(s, ord){
+      // 尺寸必须量 .face：竖排的 .slip 只有几像素宽（宽度在纸上不在容器上），
+      // 拿它的矩形去压扁，纸会被压成一根竖线，还会因为缩放中心落在窄盒子里而甩到右边去。
+      const f=s.el.querySelector('.face');
+      if(!f){ s.el.remove(); return; }
+      const r=f.getBoundingClientRect();
+      if(r.width<2||r.height<2){ s.el.remove(); return; }
+      const w=document.createElement('div');
+      w.className='flyw evictw';
+      // 水平居中对齐到纸列：纸片是随手贴的，本来就左右歪，压扁之后还斜着
+      // 会像一块碎片卡在边上。折起来的纸条应该是规规矩矩横在列里的。
+      const cw=cardWrap.getBoundingClientRect();
+      w.style.left=(cw.left+(cw.width-r.width)/2).toFixed(1)+'px';
+      // 纵向钉在列顶：被挤的永远是排在最上面那张，它的位置就是列的顶边。
+      // 用实测 r.top 会被它自己的旋转外框带偏几像素，偶尔还会为负（飘到窗口外），
+      // 直接贴列顶最稳——反正下一步就是把它折成一条。
+      w.style.top=Math.max(0,cw.top).toFixed(1)+'px';
+      w.style.width=r.width+'px'; w.style.height=r.height+'px';
+      w.style.animationDelay=((ord||0)*90)+'ms';
+      const c=s.el.cloneNode(true);
+      // 盖印那一下的动画类别带过来，否则浮层里会重播一次，成了重影
+      const cs=c.querySelector('.stamp');
+      if(cs) cs.classList.remove('stamp-in');
+      c.style.left='0'; c.style.top='0';
+      c.style.width=r.width+'px'; c.style.height=r.height+'px';
+      c.style.margin='0'; c.style.opacity='1';
+      c.style.transform='none';             // 角度交给外层，内层别再叠一次
+      // 纸居中放在这个盒子里：盒子按纸的尺寸给，压扁时才从正中往下折，不会偏出去
+      c.style.display='flex';
+      c.style.alignItems='center';
+      c.style.justifyContent='center';
+      // 折痕挂在纸内部，跟着纸一起压扁；它得压在字上面
+      const cr=document.createElement('i');
+      cr.className='crease';
+      cr.style.animationDelay=((ord||0)*90)+'ms';
+      c.appendChild(cr);
+      c.classList.add('foldout');
+      w.appendChild(c);
+      w.addEventListener('animationend',function(e){ if(e.target===w) w.remove(); });
+      tearLayer.appendChild(w);
+      s.el.remove();
     }
     // 换句：这一叠纸被撕走。本体立刻收掉，纸在浮层里各自飞散。
     // 每张纸抽一整套自己的参数：什么时候起跑、走多久、走哪条曲线、
@@ -2294,7 +2401,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // calm = 间奏/纯音乐用：那时没有新纸挡在前面，右边只剩 --pad 那么宽的空档，
     // 照换句的量走会在窗口右缘被切成一条直线，所以横移按 0.55 收一档，靠抬高与褪色收场。
     // 彩蛋：一张纸被火烧掉（原本该飞走的那个位置，改成烧没）。
-    // 概率先开到三成，看清效果再往回压；定为常态时大概要降到 0.02~0.03。
+    // 先关掉：实机上火焰没有吃掉纸、火留在原地，等这版重做再开。
+    // 代码、fire 的 CSS、burnSlip 全都留着，ENABLED 改回 true 即恢复；
+    // 概率仍是观察用的三成，定为常态时再压到 0.02~0.03。
+    const BURN_ENABLED=false;
     const BURN_P=0.30;
     function burnSlip(s, r){
       // 竖排下 .slip 本身只有十几像素宽（纸的宽度在 .face 上），
@@ -2360,7 +2470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cand.push(i);
       }
       let burnIdx=-1;
-      if(cand.length && n>=4 && Math.random()<BURN_P) burnIdx=cand[Math.random()*cand.length|0];
+      if(BURN_ENABLED && cand.length && n>=4 && Math.random()<BURN_P) burnIdx=cand[Math.random()*cand.length|0];
       const mid=(n-1)/2;
       const cx=calm?0.55:1;
       const fromMid=Math.random()<.6;      // 多数从中缝两头断，偶尔从最上面往下传
