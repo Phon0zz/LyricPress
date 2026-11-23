@@ -1327,7 +1327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
          opacity:0;}
     }
     /* 间奏与纯音乐：一张被小刀钉住的小纸片。频谱棍不参与这套。 */
-    #pin{position:absolute;top:calc(var(--pad,40px) + var(--fs,22px)*1.1);
+    #pin{position:absolute;top:calc(var(--pad,40px) + var(--fs,22px)*1.1 + 10px);
       right:var(--pad,40px);
       width:calc(var(--fs,22px)*1.62);display:none;pointer-events:none;z-index:6;}
     body[data-layout="card"] #pin.on{display:block;}
@@ -1353,11 +1353,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       font-family:"Songti SC","STSong",serif;font-size:calc(var(--fs,22px)*.34);
       color:#C1121F;letter-spacing:.08em;}
     #pin .seal{position:absolute;right:.2em;bottom:.22em;width:.34em;height:.34em;background:#C1121F;}
-    /* 刀在纸后面：只有露在纸外的刀身看得见，扎进去的那截被纸盖住——
-       这样才是「钉穿」，而不是「把刀摆在纸上面」。 */
+    /* 刀在纸后面：只有露在纸外的握柄看得见，刃那截被纸盖住——
+       这样才是「一刀钉穿」，而不是「把刀摆在纸上面」。
+       造型照 Joker 的匕首：尾环（苦无那种圈）、缠柄、护手、细长针尖刃。
+       整把刀是黑剪影 + 一圈纸白描边，因为壁纸什么颜色都可能，纯黑会糊进去。 */
     #pin .paper{position:relative;z-index:2;}
-    #pin .blade{position:absolute;right:-.34em;top:-1.15em;width:1.12em;height:auto;
-      z-index:1;transform:rotate(-24deg);filter:drop-shadow(1px 2px 0 rgba(0,0,0,.5));}
+    /* 尺寸一律按 --fs 算，不按 em：em 会随上层字号漂（标题态和间奏态不是一档），
+       结果同一把刀在两种状态下差一圈 */
+    #pin .blade{position:absolute;right:calc(var(--fs,22px)*-.10);
+      top:calc(var(--fs,22px)*-3.13);width:calc(var(--fs,22px)*1.42);height:auto;
+      z-index:1;transform:rotate(-24deg);transform-origin:52% 97%;
+      filter:drop-shadow(2px 3px 0 rgba(0,0,0,.55));}
+    /* 间奏那张是张小纸，刀不能再按大字号的尺寸来，否则像刀挑着一张便签 */
+    #pin.blank .blade{width:calc(var(--fs,22px)*.92);top:calc(var(--fs,22px)*-2.26);
+      right:calc(var(--fs,22px)*-.02);}
     </style></head><body data-kind="idle">
     <div id="wrap">
       <div id="strip">
@@ -1380,14 +1389,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             <div class="ps" id="pinSub"></div>
             <span class="seal"></span>
           </div>
-          <svg class="blade" viewBox="0 0 24 92" xmlns="http://www.w3.org/2000/svg">
-            <polygon points="12,36 17,50 15,88 12,92 9,88 7,50" fill="#D2D2D2"/>
-            <polygon points="12,36 17,50 15,88 12,92" fill="#9A9A9A"/>
-            <rect x="3" y="30" width="18" height="6" fill="#242424"/>
-            <rect x="6" y="2" width="12" height="29" fill="#111111"/>
-            <rect x="6" y="8" width="12" height="3" fill="#C1121F"/>
-            <rect x="6" y="15" width="12" height="3" fill="#C1121F"/>
-            <rect x="6" y="22" width="12" height="3" fill="#C1121F"/>
+          <svg class="blade" viewBox="0 0 60 180" xmlns="http://www.w3.org/2000/svg">
+            <!-- 白描边只比本体宽一圈：宽了会变成「白刀片配黑芯」，反过来像玩具 -->
+            <g fill="#FAF7F0">
+              <circle cx="30" cy="14" r="8" fill="none" stroke="#FAF7F0" stroke-width="9"/>
+              <rect x="20.4" y="22.4" width="19.2" height="39.2" rx="2.6"/>
+              <rect x="10.4" y="60.4" width="39.2" height="12.2" rx="2"/>
+              <path d="M21.4 71 L38.6 71 L34.8 158 L30 176 L25.2 158 Z"/>
+            </g>
+            <!-- 本体：尾环是苦无那种空心圈，柄短、刃长——这是匕首不是短剑 -->
+            <g fill="#0B0B0B">
+              <circle cx="30" cy="14" r="8" fill="none" stroke="#0B0B0B" stroke-width="5.5"/>
+              <rect x="22" y="24" width="16" height="36" rx="1.8"/>
+              <rect x="12" y="62" width="36" height="9" rx="1"/>
+              <path d="M23 71 L37 71 L33.8 157 L30 174 L26.2 157 Z"/>
+            </g>
+            <!-- 缠柄：三道细线，粗了就像糖棍 -->
+            <g stroke="#FAF7F0" stroke-width="1.6" stroke-linecap="round">
+              <path d="M23 30 L37 34"/><path d="M23 39 L37 43"/><path d="M23 48 L37 52"/>
+            </g>
+            <!-- 红只留一道，跟纸上的红是同一支笔 -->
+            <rect x="22" y="53.5" width="16" height="4" fill="#C1121F"/>
           </svg>
         </div>
       </div>
