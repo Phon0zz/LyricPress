@@ -1421,9 +1421,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
        底色、剪口、倾角全都不动，所以它依旧是一张「剪下来的纸」而不是一张卡片。
        金分两种，因为同一种金压不住两种底：
          gk 黑纸上用亮金（暗底上亮度要够，不然像脏了）
-         gw 白纸上用暗金（白底上亮金会糊成一片黄，读不出来） */
+         gw 白纸上用暗金（白底上亮金会糊成一片黄，读不出来）
+         gr 红纸上打不了金——红配金糊成一片橙，两种金都不成立，于是反过来打墨：
+            纸还是那张红纸，字从米白换成墨黑，像同一副版翻过来印了一次。 */
     .slip.gk .face{color:#E9C877;text-shadow:0 0 .16em rgba(233,200,119,.42);}
     .slip.gw .face{color:#B0841C;text-shadow:0 0 .10em rgba(176,132,28,.32);}
+    .slip.gr .face{color:#0B0B0B;text-shadow:none;}
     /* —— 彩蛋二：信封形的印。一条方框加一道折口，挂在最后一张纸的下缘，
        一半露在纸外，像顺手盖的。挂在纸片内部而不是纸片列上：
        换句撕走时它跟着那张纸一起飞，不会凭空消失。
@@ -2179,7 +2182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
        短句里挤进两个彩蛋就不像彩蛋了，像坏了。
        频率只改这两个数：0.025 大约四十句撞一次；想先看效果，临时写成 1。
        两者都只在预告信这一套里，别的排版一行都不碰。 */
-    const GOLD_P=0.025;      // 整句里有一张纸换成金箔字
+    const GOLD_P=0.025;      // 整句里有一张纸换字：黑/白纸打金，红纸翻成黑字
     const STAMP_P=0.025;     // 整句的最后一张纸上盖一个信封印
     function buildCards(lineIdx){
       cardWrap.textContent='';
@@ -2200,14 +2203,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // 红与黑是「层级工具」不是花样，所以两张有色纸之间必须隔着一张白纸——
       // 三块黑连成一条黑杠比配色失衡更难看，这一条比比例本身更硬。
       const plan=cardColors(items.length, seed);
-      // 金箔只换字的颜色，所以候选得排除红纸——红配金糊成一片橙，两种金都不成立。
+      // 金箔抽中了，整句里随便挑一张纸换字。红纸上打不了金，
+      // 但那一次抽签不该白抽——落在红纸就换成黑字（gr），纸不动，只翻墨。
+      // 所以候选不再排除红纸，红纸按它本来那一成的配额参与。
       let goldAt=-1;
       stampOn = Math.random()<STAMP_P;
       stampDone = false;
       if(Math.random()<GOLD_P){
-        const cand=[];
-        for(let n=0;n<items.length;n++) if(plan[n]!=='r') cand.push(n);
-        if(cand.length) goldAt=cand[(Math.random()*cand.length)|0];
+        goldAt=(Math.random()*items.length)|0;
       }
       for(let n=0;n<items.length;n++){
         const ti=items[n], tk=toks[ti];
@@ -2224,8 +2227,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sl.appendChild(face);
         if(plan[n]==='r') sl.className='slip r';
         else if(plan[n]==='k') sl.className='slip k';
-        // 抽中的那张：黑纸配亮金、白纸配暗金，纸不动
-        if(n===goldAt) sl.classList.add(plan[n]==='k'?'gk':'gw');
+        // 抽中的那张：黑纸配亮金、白纸配暗金，红纸翻成黑字，纸本身都不动
+        if(n===goldAt) sl.classList.add(plan[n]==='k'?'gk':(plan[n]==='r'?'gr':'gw'));
         // 字体、边型、倾角、左右偏移、字号、内边距——六轴都从种子里取
         const fam=FONT_POOL[h%FONT_POOL.length];
         face.style.fontFamily=fam.f;
