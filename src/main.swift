@@ -16,7 +16,7 @@
      scan    滚动：三列竖排，整条带子横移换句，逐字点亮
      reveal  逐词浮现：一行一句，词一个个浮上来
      card    预告信：一个字剪成一张纸片贴上去，长句顶上会叠出一小摞
-     纯音乐 / 间奏：scan 与 reveal 有棍列，card 是空屏
+     纯音乐 / 间奏：scan 与 reveal 有棍列 / 三点，card 让纸一张张塌下去，只余起头字
 
    改哪里看哪里：
      样式 → 本文件 HTML 字符串开头「样式目录」
@@ -1439,8 +1439,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       display:flex;flex-direction:column;align-items:center;
       width:calc((var(--fs,22px) + 2px)*1.55);pointer-events:none;
       z-index:5;will-change:transform;}
-    /* 间奏时不藏这一叠，交给 cardDissolve 走和换句同一套撕裂：
-       纸是一张张被抽走的，散完 #cards 里本来也空了，不需要再盖一层 opacity。 */
+    /* 间奏时不藏这一叠：它要一张张塌下去（见第九节的 cardSink）。
+       塌掉的那些是「看不见但还占着位置」，用 visibility 控，
+       所以这里也不再需要盖一层 opacity。 */
     /* 预告信的纸片整体比别的排版大 2：字号放在 .slip 上，
        纸上的字是相对它的 em，撕走时的克隆（挂到 #tear 下）也继承同一档，不会缩水。 */
     .slip{position:relative;display:block;transform-origin:50% 50%;
@@ -1511,6 +1512,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     #tear .slip.diss{animation:cardfade var(--fd,300ms) var(--fdl,0ms) linear both;}
     @keyframes cardfade{0%{opacity:1;}100%{opacity:0;}}
+    /* ---- 间奏：纸一张张失去依托，掉出窗口下沿 ----
+       和撕走共用一副浮层身板，区别只在方向和曲线：撕走是横向被抽离（有下一句来抢位），
+       这里是竖直坠落——间奏没有人打断，纸是自己掉下去的，所以走重力的曲线：
+       起手几乎不动，越到后面越快。58% 之前不淡，掉的过程要看得见，
+       太早开始淡就像被擦掉，而不是掉下去。 */
+    #tear .flyw.sink{animation:cardsink var(--dur,800ms) 0ms
+        cubic-bezier(.36,.02,.80,.55) both;will-change:transform,opacity;}
+    @keyframes cardsink{
+      0%{transform:translate(0,0) rotate(var(--r0,0deg)) scale(1);opacity:1;}
+      58%{opacity:1;}
+      100%{transform:translate(var(--sx,0px),var(--sy,400px))
+            rotate(var(--r1,0deg)) scale(.96);opacity:0;}
+    }
     /* ---- 一句太长时，顶上那几张叠成一摞 ----
        以前是压扁之后继续往上推，推出窗口就没了；现在收进摞里就不走了：
        最早顶出去的那张整张压在垛顶当封面（字还看得见），
@@ -1572,7 +1586,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
          六 预告信纸片   buildCards / paintCard / refitCards ＋ 两个彩蛋
          七 顶端纸摞     pileCard / layoutPile / dropPile / clearPile
          八 撕走         tearCards —— 换句与间奏共用同一套
-         九 换句与间奏   applySlots / slideTo / updateRest / cardSwap
+         九 换句与间奏   applySlots / slideTo / updateRest / cardSwap（间奏塌陷见 cardSink）
          十 碎掉退场     shard* / smash* —— 另外两套切句时用的碎片
         十一 对外接口    render / setLayout / setText / setEnergy / dbgProbe
 
@@ -2217,22 +2231,117 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return c;
     }
     function cardClear(){
+      cardSinkReset();
       cardWrap.textContent='';
       slips=[];
       clearPile(true);
       for(const el of Array.from(tearLayer.children)) el.remove();
     }
-    // 进间奏时这一叠不该凭空消失，该像换句那样被撕走。
-    // 手法完全复用 tearCards：它已经把「哪些纸算出现过」（k>0.15）、每张的
-    // 延迟/时长/曲线/景深都算好了，这里只补上换句时不存在的收尾——
-    // 后面没有新句接上，所以撕完得自己把本体清掉。
-    // 顺序不能反：tearCards 要量每张纸的 rect 去做视口定位，先清就量不到了。
-    function cardDissolve(){
-      if(!slips.length && !pile.length && !pileCover) return;   // 幂等：每帧都会被调到，散完就直接走开
-      tearCards(true);                // true = 间奏版：没有新纸遮着窗口右缘，横移收一档
-      cardWrap.textContent='';
-      slips=[];
-      clearPile(false);               // 顶上那一摞跟着一起散，不是凭空留在那儿
+    /* ---- 间奏：塌陷 + 余韵 ----
+       以前是把整叠一下撕走，屏幕一直空到下一句飞进来——四五秒的间奏看着像掉帧。
+       现在改成纸自己掉下去：
+         · 从最下面一张起，一张接一张脱落、掉出窗口下沿，间隔照间奏长度均分，
+           整段间奏都在动，越掉越快（重力曲线）；
+         · 最上面那张（这一句的起头字）不塌，留在原地——间奏里这一句只剩一个字；
+         · 间奏很长时，那个字极缓地往下沉几像素，像被风慢慢带远。
+       留起头字而不是末字，是因为塌陷本身是从下往上：末字在最下面，留着它说不通；
+       起头字压在窗口顶上，塌完正好单独挂着，读出来就是「这一句只剩起头」。
+       长句折过的话，起头字已经收进顶上那一摞的封面，那一摞原地不动当余韵，
+       窗口里的纸就全都可以塌。 */
+    let sinkQ=[], sunkN=0, sinkT0=0, sinkSpan=0, sinkOn=false;
+
+    function cardSinkReset(){
+      if(!sinkOn && !sinkQ.length) return;
+      cardSinkRestore();          // 先把塌下去的那几张扶回来，再清状态
+      sinkQ=[]; sunkN=0; sinkSpan=0; sinkOn=false;
+    }
+    function cardSinkInit(){
+      sinkQ=[];
+      const live=[];
+      for(let i=0;i<slips.length;i++){
+        const s=slips[i];
+        if(s.k<=0.15 || s.el.style.visibility==='hidden') continue;
+        live.push(s);
+      }
+      sinkQ = pileCover ? live : live.slice(1);   // 有封面时起头字在摞上，slips 里全塌
+      sunkN=0; sinkT0=t1; sinkSpan=Math.max(0.1,nextT0-t1);
+    }
+    function sinkOne(s){
+      const f=s.el.querySelector('.face');
+      if(!f) return;
+      const r=f.getBoundingClientRect();
+      // 本体只是「看不见」，不能摘掉：它是 flex 列里的一项，
+      // 抽掉这一项，上面所有纸会往下挤一格，整列跟着跳。
+      s.el.style.visibility='hidden';
+      if(r.width<2||r.height<2) return;
+      const w=document.createElement('div');
+      w.className='flyw sink';
+      w.style.left=r.left+'px'; w.style.top=r.top+'px';
+      w.style.width=r.width+'px'; w.style.height=r.height+'px';
+      // 落的时候带一点横漂和偏转，不然一排纸笔直往下掉，像下饺子
+      const drift=Math.random()*12-6;
+      w.style.setProperty('--r0',s.rot.toFixed(1)+'deg');
+      w.style.setProperty('--r1',(s.rot+(4+Math.random()*7)*(drift<0?-1:1)).toFixed(1)+'deg');
+      w.style.setProperty('--sx',drift.toFixed(1)+'px');
+      w.style.setProperty('--sy',(window.innerHeight-r.top+60).toFixed(0)+'px');
+      w.style.setProperty('--dur',(740+Math.random()*150).toFixed(0)+'ms');
+      w.appendChild(cloneSlip(s, r.width, r.height));
+      w.addEventListener('animationend',function(e){ if(e.target===w) w.remove(); });
+      tearLayer.appendChild(w);
+    }
+    function cardSinkTick(p, span){
+      if(!sinkOn){ sinkOn=true; cardSinkInit(); }
+      if(span>0) sinkSpan=span;
+      const n=sinkQ.length;
+      if(n){
+        // 掉落只占间奏的 78%：最后一张落地后还剩一段，留给那个孤零零的起头字
+        const step=Math.max(0.10, sinkSpan*0.78/n);
+        let want=Math.floor(Math.max(0,p-sinkT0-0.25)/step)+1;   // 起手先停四分之一秒，别一句唱完立刻掉
+        if(want>n) want=n;
+        if(want<sunkN){ cardSinkRestore(); return; }    // 往回拖进度：把塌下去的纸扶回来
+        while(sunkN<want){ sinkOne(sinkQ[n-1-sunkN]); sunkN++; }   // 从最下面那张开始掉
+      }
+      humLast(p);
+    }
+    function cardSinkRestore(){
+      for(const el of Array.from(tearLayer.children)) if(el.classList.contains('sink')) el.remove();
+      for(const s of sinkQ){
+        s.el.style.visibility='';
+        s.el.style.transition='none';
+        s.el.style.transform='translate('+s.dx+'px,0px) rotate('+s.rot.toFixed(1)+'deg)';
+      }
+      // 余韵那张也要归位：它可能已经被缓沉推下去几像素
+      const top=slips[0];
+      if(top && top.hum){
+        top.hum=0;
+        top.el.style.transition='none';
+        top.el.style.transform='translate('+top.dx+'px,0px) rotate('+top.rot.toFixed(1)+'deg)';
+      }
+      sunkN=0;
+    }
+    // 余韵：8 秒之后才开始缓沉，最多 6px。四五秒的间奏里完全看不出任何位移。
+    function humLast(p){
+      const dt=p-sinkT0;
+      if(dt<=8) return;
+      const dy=Math.min(6,(dt-8)*0.5);
+      if(pileCover){
+        if(Math.abs(dy-(pileCover.hum||0))<0.4) return;
+        pileCover.hum=dy;
+        // 整摞一起沉：只动封面的话，下面那几条折条会留在原处，摞就散开了
+        const sink=function(it){
+          it.el.style.transition='transform 1.4s linear';
+          it.el.style.transform=pileStyle(it, dy);
+        };
+        sink(pileCover);
+        for(const it of pile) sink(it);
+        return;
+      }
+      const s=slips[0];
+      if(!s || s.k<1) return;
+      if(Math.abs(dy-(s.hum||0))<0.4) return;
+      s.hum=dy;
+      s.el.style.transition='transform 1.4s linear';
+      s.el.style.transform='translate('+s.dx+'px,'+dy.toFixed(1)+'px) rotate('+s.rot.toFixed(1)+'deg)';
     }
     // 红:黑:白 = 1:3:6。有色纸只插在白纸之间的空隙里，一格最多一张，
     // 所以永远不会两张红或两张黑挨着；位置与谁当红都由句号做种子，同句重绘不变。
@@ -2264,6 +2373,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     const GOLD_P=0.025;      // 整句里有一张纸换字：黑/白纸打金，红纸翻成黑字
     const STAMP_P=0.025;     // 整句的最后一张纸上盖一个信封印
     function buildCards(lineIdx){
+      cardSinkReset();          // 新句来了：上一句塌剩下的状态一并清掉
       cardWrap.textContent='';
       slips=[];
       // 顶上那一摞是上一句留下的：跟着淡掉，不要「啪」地消失，
@@ -2565,7 +2675,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 照换句的量走会在窗口右缘被切成一条直线，所以横移收到 0.85 一档，靠抬高与褪色收场。
     function tearCards(calm){
       const live=[];
-      for(let i=0;i<slips.length;i++) if(slips[i].k>0.15) live.push(i);
+      for(let i=0;i<slips.length;i++) if(slips[i].k>0.15 && slips[i].el.style.visibility!=='hidden') live.push(i);
       const n=live.length; if(!n) return;
       const mid=(n-1)/2;
       const cx=calm?0.85:1;
@@ -2642,7 +2752,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     function updateRest(p){
       const span=nextT0-t1;
-      const on=(span>=2.2) && p>t1-0.02;
+      const card=(layoutMode==='card');
+      // 预告信：四五秒的空白根本不用填。撕了再飞一张进来，读起来像掉了一帧；
+      // 让上一句就停在那儿更像一张纸。所以这一套的间奏门槛比另外两套宽。
+      const gate=card?4.0:2.2;
+      const on=(span>=gate) && p>t1-0.02;
       const reveal=(layoutMode==='reveal');
       if(on!==interlude){
         interlude=on;
@@ -2650,8 +2764,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       // 逐词浮现这套里，间奏那列站着棍子，三点让开；预告信这套两样都不要
       dots.classList.toggle('on', on && layoutMode==='scan');
-      // 预告信：进间奏时把这一叠撕走（不是藏起来），散完面板自然是空的
-      if(layoutMode==='card' && on) cardDissolve();
+      // 预告信：进间奏让纸一张张塌下去，塌完只剩起头字；离开间奏就还原
+      if(card){
+        if(on) cardSinkTick(p, span); else cardSinkReset();
+      }
       if(!on){
         for(const d of dotEls) d.classList.remove('on');
         if(restBar.isOn()) restBar.end();     // exit() 已经在退场的不再打断它
