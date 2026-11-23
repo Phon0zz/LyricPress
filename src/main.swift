@@ -1982,13 +1982,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 时间轴上「提前一个词」：某张纸的贴出时刻 = 前一个词开口的时刻（leadAt 已算好），
     // 所以画面上永远比声音多一个词，纸先到、字后唱到。
     const CARD_ENTRY=0.12;      // 贴上去用多久（秒）
+    // 剪下来的字来自不同的地方：报纸正文、标题、手写便条、公文、碑帖……
+    // n 是权重，池子里重复几份。宋体、黑体留得多，花体只偶尔出现——
+    // 手写和碑帖撒满了就不是「拼贴」而是「字体展」，整句会读不动。
     const SLIP_FONTS=[
-      {f:'"Songti SC","STSong",serif',w:'400'},
-      {f:'"Heiti SC","PingFang SC",sans-serif',w:'600'},
-      {f:'"Kaiti SC","STKaiti",serif',w:'400'},
-      {f:'"Yuanti SC","Hiragino Sans GB",sans-serif',w:'500'},
-      {f:'"HanziPen SC","Hannotate SC",cursive',w:'400'}
+      {f:'"Songti SC","STSong",serif',            wt:'400', n:4},   // 报纸正文
+      {f:'"Songti SC","STSong",serif',            wt:'700', n:2},   // 粗宋，标题
+      {f:'"Heiti SC","PingFang SC",sans-serif',   wt:'600', n:3},   // 黑体
+      {f:'"Kaiti SC","STKaiti",serif',            wt:'400', n:2},   // 楷体
+      {f:'"STFangsong","Songti SC",serif',        wt:'400', n:2},   // 仿宋，公文气
+      {f:'"Lantinghei SC","Heiti SC",sans-serif', wt:'600', n:2},   // 兰亭黑
+      {f:'"Yuanti SC","Hiragino Sans GB",sans-serif',wt:'500', n:1},
+      {f:'"HanziPen SC","Hannotate SC",cursive',  wt:'400', n:1},   // 手写
+      {f:'"Hannotate SC","HanziPen SC",cursive',  wt:'400', n:1},   // 手迹
+      {f:'"Xingkai SC","Kaiti SC",cursive',       wt:'400', n:1},   // 行楷
+      {f:'"Baoli SC","Songti SC",serif',          wt:'400', n:1},   // 报隶
+      {f:'"Weibei SC","Songti SC",serif',         wt:'400', n:1}    // 魏碑
     ];
+    const FONT_POOL=[];
+    for(const e of SLIP_FONTS) for(let i=0;i<e.n;i++) FONT_POOL.push(e);
     const cardWrap=document.getElementById('cards');
     const tearLayer=document.getElementById('tear');
     const pinEl=document.getElementById('pin');
@@ -2061,10 +2073,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if(plan[n]==='r') sl.className='slip r';
         else if(plan[n]==='k') sl.className='slip k';
         // 字体、边型、倾角、左右偏移、字号、内边距——六轴都从种子里取
-        const fam=SLIP_FONTS[h%SLIP_FONTS.length];
+        const fam=FONT_POOL[h%FONT_POOL.length];
         face.style.fontFamily=fam.f;
-        face.style.fontWeight=fam.w;
-        const edge=h%3;
+        face.style.fontWeight=fam.wt;
+        // 这里用 h 的低位取字体、另外几位取边型：字体池长度 21 能被 3 整除，
+        // 若两者都从低位取，“某几种字体永远配某一种边”就会露出来
+        const edge=(h>>>3)%3;
         if(edge===1) face.className+=' c1';
         else if(edge===2) face.className+=' c2';
         face.style.fontSize=(0.84+((h>>>9)%6)*0.05).toFixed(3)+'em';
