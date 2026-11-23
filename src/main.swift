@@ -34,6 +34,10 @@ func parseTimestamp(_ tag: String) -> Double? {
 
 func parseLRC(_ raw: String) -> [LyricLine] {
     var out: [LyricLine] = []
+    // 空行的时间戳＝「这里没词了」。LRC 里间奏几乎都是这么标的（[01:52.976] 后面没字），
+    // 它不是废行，是这一句真正唱完的地方。以前直接丢掉，结果上一句的结束时间只能取
+    // 下一句的开始时间，整段间奏被摊进这一句——字一个一个慢慢贴，就是「拉长着唱」。
+    var blanks: [Double] = []
     let normalized = raw.replacingOccurrences(of: "\r", with: "")
     for rawLine in normalized.components(separatedBy: "\n") {
         var rest = rawLine.trimmingCharacters(in: .whitespaces)
@@ -61,7 +65,7 @@ func parseLRC(_ raw: String) -> [LyricLine] {
             }
         }
         let text = plain.trimmingCharacters(in: .whitespaces)
-        if text.isEmpty { continue }
+        if text.isEmpty { blanks.append(contentsOf: times); continue }
 
         // 把「段落起始时间」摊到每个字上
         var wt: [Double] = []
@@ -78,6 +82,108 @@ func parseLRC(_ raw: String) -> [LyricLine] {
         }
     }
     out.sort { $0.time < $1.time }
+    return fillEndTimes(out, blanks: blanks.sorted())
+}
+
+/// 这一句有多少「演唱单位」：一个汉字算 1，一个拉丁字母/数字算 0.18。
+/// 标点、空格不算——它们不占拍子，算进去会把间奏误判成「句子还在唱」。
+func speakUnits(_ text: String) -> Double {
+    var han = 0.0, latin = 0.0
+    for u in text.unicodeScalars {
+        let v = u.value
+        if (0x3400...0x4DBF).contains(v) || (0x4E00...0x9FFF).contains(v) || (0xF900...0xFAFF).contains(v) {
+            han += 1
+        } else if (0x30...0x39).contains(v) || (0x41...0x5A).contains(v) || (0x61...0x7A).contains(v) {
+            latin += 1
+        }
+    }
+    return han + latin * 0.18
+}
+
+/// 普通 LRC 只有行首时间，没有「这一句什么时候唱完」。
+/// 以前直接把下一行的开始时间当结束——一旦下一行前面是间奏（常有四五秒甚至十几秒），
+/// 整段空拍就被摊进这一句：字一个一个慢慢贴，纸片一路拖到间奏结束，
+/// 看起来就是「上一句被拉长着唱」。间奏判定 span = nextT0 - t1 也因此恒等于 0，
+/// 撕走那一套永远等不到触发条件。
+///
+/// 这里做两件事：
+///  1. 用本曲「像正常换句」的那些行拟合一条「一句唱多久 = a + b × 字数」的线，
+///     慢歌、快嘴各自量出自己的语速，不用写死一个拍子；
+///  2. 行间隔远大于本曲典型行距（说明中间是间奏）时，结束时间取这条线的估计，
+///     普通连唱仍然用下一行的开始时间——跟以前一模一样。
+/// 估计宁可短一点：早了只是纸散得稍快，长了就是用户看到的那种「一句拖着唱」。
+func fillEndTimes(_ lines: [LyricLine], blanks: [Double] = []) -> [LyricLine] {
+    guard lines.count >= 2 else { return lines }
+    var out = lines
+
+    // 本曲的典型行距：拿它当尺子区分「正常换句」和「中间有空档」
+    var gaps: [Double] = []
+    for i in 0..<out.count - 1 {
+        let g = out[i + 1].time - out[i].time
+        if g > 0.4 && g < 9 { gaps.append(g) }
+    }
+    let medGap = gaps.isEmpty ? 2.6 : gaps.sorted()[gaps.count / 2]
+    let thr = max(3.0, medGap * 1.45 + 0.6)
+
+    // 拟合语速：只用看起来是正常换句、且没有自带结束时间的行
+    var xs: [Double] = [], ys: [Double] = []
+    for i in 0..<out.count - 1 {
+        let g = out[i + 1].time - out[i].time
+        guard g > 0.6, g < thr, out[i].endTime <= out[i].time else { continue }
+        let u = speakUnits(out[i].text)
+        guard u >= 1 else { continue }
+        xs.append(u); ys.append(g)
+    }
+    var a = 1.35, b = 0.26              // 样本不够时的兜底：约一个字 0.26 秒
+    if xs.count >= 6 {
+        let n = Double(xs.count)
+        let mx = xs.reduce(0, +) / n, my = ys.reduce(0, +) / n
+        var sxy = 0.0, sxx = 0.0
+        for i in 0..<xs.count {
+            sxy += (xs[i] - mx) * (ys[i] - my)
+            sxx += (xs[i] - mx) * (xs[i] - mx)
+        }
+        if sxx > 0.01 {
+            b = min(0.6, max(0.06, sxy / sxx))
+            a = min(2.6, max(0.5, my - b * mx))
+        }
+    }
+
+    for i in 0..<out.count {
+        let cur = out[i]
+        if cur.endTime > cur.time { continue }        // TTML / YRC 自带结束时间，不动
+        var est = a + b * speakUnits(cur.text)
+        // 有逐字时间就以末字为准：末字开口 + 一个字的中位间隔，比字数估计更接近真实
+        if cur.wt.count >= 2, let last = cur.wt.last {
+            var gg: [Double] = []
+            for j in 1..<cur.wt.count {
+                let g = cur.wt[j] - cur.wt[j - 1]
+                if g > 0 { gg.append(g) }
+            }
+            var med = 0.34
+            if !gg.isEmpty { let s = gg.sorted(); med = s[s.count / 2] }
+            est = max(est, (last - cur.time) + max(0.35, med))
+        }
+        est = min(14, max(1.6, est))
+        let next = i + 1 < out.count ? out[i + 1].time : 0
+        // 最准的信号：这一句和下一句之间那个空行时间戳。
+        // LRC 的空行就写在「这一句唱完、后面没词了」的位置上，比任何估算都可靠。
+        var brk: Double? = nil
+        for b in blanks where b > cur.time + 0.6 && (next <= 0 || b < next - 0.05) {
+            brk = b
+            break
+        }
+        if let b = brk {
+            out[i].endTime = b
+        } else if next > cur.time && next - cur.time > thr {
+            // 没有空行，但行间隔明显长于本曲的普通换句：按估计的演唱长度收住
+            out[i].endTime = min(next - 0.35, cur.time + est)
+        } else if next > cur.time {
+            out[i].endTime = next
+        } else {
+            out[i].endTime = cur.time + est
+        }
+    }
     return out
 }
 
