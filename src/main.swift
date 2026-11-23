@@ -1312,9 +1312,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #tear{position:fixed;left:0;top:0;width:100%;height:100%;
       pointer-events:none;z-index:9;}
     #tear .slip{position:absolute;margin:0;}
-    #tear .slip.fly{animation:cardtear .42s cubic-bezier(.3,.55,.3,1) both;}
+    /* 换句时这一叠纸向右飘散：不是整叠一起飞，是每张各走各的——
+       靠 --ty 的正负把它们朝上下拉开，走得越远分得越开，同时淡出。
+       面板只有一列多宽，右边留给纸的地方不到两个字，所以横向只走三四十像素，
+       剩下的靠淡化收场；不然纸会在窗口边缘被硬切成一条直线。 */
+    #tear .slip.fly{animation:cardtear .44s cubic-bezier(.22,.55,.34,1) both;}
     @keyframes cardtear{
-      to{transform:translate(var(--tx,90px),var(--ty,-50px)) rotate(var(--tr,30deg)) scale(.94);
+      0%{transform:translate(0,0) rotate(var(--r0,0deg));opacity:1;}
+      42%{opacity:.52;}
+      100%{transform:translate(var(--tx,36px),var(--ty,0px)) rotate(var(--tr,0deg)) scale(.94);
          opacity:0;}
     }
     /* 间奏与纯音乐：一张被小刀钉住的小纸片。频谱棍不参与这套。 */
@@ -2085,7 +2091,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     // 换句：这一叠纸被撕走。本体立刻收掉，纸在浮层里各自飞散。
     function tearCards(){
-      for(const s of slips){
+      const n=slips.length, mid=(n-1)/2;
+      for(let i=0;i<n;i++){
+        const s=slips[i];
         if(s.k<=0.15) continue;
         const r=s.el.getBoundingClientRect();
         if(r.width<2||r.height<2) continue;
@@ -2095,9 +2103,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         c.style.width=r.width+'px'; c.style.height=r.height+'px';
         c.style.margin='0'; c.style.opacity='1';
         c.style.transform='rotate('+s.rot.toFixed(1)+'deg)';
-        c.style.setProperty('--tx',(70+Math.random()*170).toFixed(0)+'px');
-        c.style.setProperty('--ty',(-40-Math.random()*140).toFixed(0)+'px');
-        c.style.setProperty('--tr',(s.rot+25+Math.random()*55).toFixed(0)+'deg');
+        c.style.setProperty('--r0',s.rot.toFixed(1)+'deg');
+        // 向右飘：上面几张往上散、下面几张往下散，中间那几张基本平着走
+        c.style.setProperty('--tx',(26+Math.random()*20).toFixed(0)+'px');
+        c.style.setProperty('--ty',((i-mid)*13+(Math.random()*20-10)).toFixed(0)+'px');
+        c.style.setProperty('--tr',(s.rot+(Math.random()*12-6)).toFixed(1)+'deg');
         c.classList.add('fly');
         c.addEventListener('animationend',function(){ c.remove(); });
         tearLayer.appendChild(c);
