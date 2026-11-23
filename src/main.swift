@@ -1326,47 +1326,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       100%{transform:translate(var(--tx,36px),var(--ty,0px)) rotate(var(--tr,0deg)) scale(.94);
          opacity:0;}
     }
-    /* 间奏与纯音乐：一张被小刀钉住的小纸片。频谱棍不参与这套。 */
-    #pin{position:absolute;top:calc(var(--pad,40px) + var(--fs,22px)*1.1 + 10px);
-      right:var(--pad,40px);
-      width:calc(var(--fs,22px)*1.62);display:none;pointer-events:none;z-index:6;}
+    /* 间奏与纯音乐：P5 那套黑红同心圆环阵。纸片、小刀、频谱棍都不参与这套。
+       环上的缺口（stroke-dasharray）就是刻度：整圈是正圆的，没有缺口转起来看不出在动。 */
+    #pin{position:absolute;top:calc(var(--pad,40px) + var(--fs,22px)*.62);
+      left:50%;transform:translateX(-50%);
+      width:min(calc(var(--fs,22px)*3.5), calc(100vw - 10px));
+      display:none;pointer-events:none;z-index:6;}
     body[data-layout="card"] #pin.on{display:block;}
-    /* 落下来那一下只动位置，不动透明度：万一动画没跑起来（窗口被遮住、
-       系统开了减弱动态），纸片也必须是看得见的——看不见等于这个状态不存在。 */
-    #pin .pw{position:relative;transform-origin:52% 6%;opacity:1;}
-    #pin.landed .pw{animation:pinland 420ms cubic-bezier(.16,.92,.2,1) both;}
+    /* 进场只动位置与大小，不动透明度：动画没跑起来（减弱动态、窗口被遮挡）的时候
+       它也必须看得见——看不见等于这个状态不存在。 */
+    #pin .pw{position:relative;display:flex;flex-direction:column;align-items:center;
+      gap:calc(var(--fs,22px)*.46);opacity:1;}
+    #pin.landed .pw{animation:pinland 380ms cubic-bezier(.16,.92,.2,1) both;}
     @keyframes pinland{
-      0%{transform:translateY(-30px) rotate(-5deg) scale(1.06);}
-      58%{transform:translateY(3px) rotate(3deg) scale(1);}
-      74%{transform:translateY(-1px) rotate(2.4deg);}
-      100%{transform:translateY(0) rotate(2.6deg);}
+      0%{transform:translateY(-14px) scale(1.22);}
+      56%{transform:translateY(1px) scale(.97);}
+      100%{transform:translateY(0) scale(1);}
     }
-    #pin .paper{position:relative;display:flex;flex-direction:column;align-items:center;
-      justify-content:center;gap:.26em;min-height:2.4em;
-      padding:.42em .3em .5em;background:#FAF7F0;box-shadow:3px 4px 0 rgba(0,0,0,.6);}
-    #pin.blank .paper{width:calc(var(--fs,22px)*1.05);
-      min-height:calc(var(--fs,22px)*1.7);padding:.26em;gap:0;}
+    #pin .ring{position:relative;width:100%;aspect-ratio:1/1;}
+    /* 间奏没有文字配重，光一个环摆在顶上会显小，放大一点才站得住。
+       两个 min() 是同一件事：字号调到 30pt 时按比例算出来的直径已经超过面板宽，
+       得让窗口宽度兜底，否则环会被窗口边缘切成一条直线。 */
+    #pin.blank .ring{width:min(116%, calc(100vw - 10px));}
+    /* 三层分开转，就必须是三个元素：WebKit 里给 <g> 加 CSS animation transform 不生效
+       （实测 computed transform 一直是单位矩阵），只有普通元素才动得起来。 */
+    #pin .lay{position:absolute;inset:0;width:100%;height:100%;overflow:visible;
+      filter:drop-shadow(2px 3px 0 rgba(0,0,0,.45));}
+    #pin .l1{animation:ringcw 22s linear infinite;}
+    #pin .l2{animation:ringccw 15s linear infinite;}
+    @keyframes ringcw{to{transform:rotate(360deg);}}
+    @keyframes ringccw{to{transform:rotate(-360deg);}}
+    #pin .txt{display:flex;flex-direction:row;align-items:flex-start;
+      justify-content:center;gap:calc(var(--fs,22px)*.24);}
+    /* 没有纸托底，字得自己带底：红条白字是 P5 的看家配色，
+       深浅壁纸上都读得出，也不会像描边那样在浅底上糊成一圈空轮廓。 */
     #pin .pt{writing-mode:vertical-rl;text-orientation:mixed;white-space:nowrap;
       font-family:"Heiti SC","PingFang SC",sans-serif;font-weight:600;
-      font-size:calc(var(--fs,22px)*.60);line-height:1.05;letter-spacing:.05em;color:#0B0B0B;}
+      font-size:calc(var(--fs,22px)*.56);line-height:1.06;letter-spacing:.06em;
+      color:#FAF7F0;background:#C1121F;padding:.34em .16em .30em;
+      box-shadow:.14em .18em 0 rgba(0,0,0,.55);}
+    /* 歌手也垫一条窄黑条：任意壁纸上「红块 + 黑块」这套层级都读得出来，
+       而悬空的小红字在浅色壁纸上对比不够，在深色壁纸上又跟背景咬在一起。 */
     #pin .ps{writing-mode:vertical-rl;text-orientation:mixed;white-space:nowrap;
-      font-family:"Songti SC","STSong",serif;font-size:calc(var(--fs,22px)*.34);
-      color:#C1121F;letter-spacing:.08em;}
-    #pin .seal{position:absolute;right:.2em;bottom:.22em;width:.34em;height:.34em;background:#C1121F;}
-    /* 刀在纸后面：只有露在纸外的握柄看得见，刃那截被纸盖住——
-       这样才是「一刀钉穿」，而不是「把刀摆在纸上面」。
-       造型照 Joker 的匕首：尾环（苦无那种圈）、缠柄、护手、细长针尖刃。
-       整把刀是黑剪影 + 一圈纸白描边，因为壁纸什么颜色都可能，纯黑会糊进去。 */
-    #pin .paper{position:relative;z-index:2;}
-    /* 尺寸一律按 --fs 算，不按 em：em 会随上层字号漂（标题态和间奏态不是一档），
-       结果同一把刀在两种状态下差一圈 */
-    #pin .blade{position:absolute;right:calc(var(--fs,22px)*-.10);
-      top:calc(var(--fs,22px)*-3.13);width:calc(var(--fs,22px)*1.42);height:auto;
-      z-index:1;transform:rotate(-24deg);transform-origin:52% 97%;
-      filter:drop-shadow(2px 3px 0 rgba(0,0,0,.55));}
-    /* 间奏那张是张小纸，刀不能再按大字号的尺寸来，否则像刀挑着一张便签 */
-    #pin.blank .blade{width:calc(var(--fs,22px)*.92);top:calc(var(--fs,22px)*-2.26);
-      right:calc(var(--fs,22px)*-.02);}
+      font-family:"Songti SC","STSong",serif;
+      font-size:calc(var(--fs,22px)*.38);line-height:1.16;letter-spacing:.14em;
+      color:#FAF7F0;background:#0B0B0B;padding:.34em .18em .30em;
+      box-shadow:.16em .20em 0 rgba(0,0,0,.45);}
+    /* 间奏时没有歌名可写，环自己转就够了 */
+    #pin.blank .txt{display:none;}
     </style></head><body data-kind="idle">
     <div id="wrap">
       <div id="strip">
@@ -1384,33 +1391,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       <div id="tear"></div>
       <div id="pin">
         <div class="pw">
-          <div class="paper">
+          <div class="ring">
+            <!-- 节奏是「细红环 / 粗黑环 / 细白线 / 细红环 / 靶心」：
+                 三层一样粗就成了靶盘，粗细交替才有 P5 那种印刷品味。
+                 黑环不描白边——它比壁纸更深，深浅底上都分得出来。 -->
+            <svg class="lay l1" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="60" cy="60" r="53" fill="none" stroke="#C1121F" stroke-width="7.5"
+                      stroke-dasharray="24 3.75"/>
+            </svg>
+            <svg class="lay l2" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="60" cy="60" r="40" fill="none" stroke="#12100F" stroke-width="11"
+                      stroke-dasharray="18 2.94"/>
+            </svg>
+            <svg class="lay l3" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="60" cy="60" r="33" fill="none" stroke="#FAF7F0" stroke-width="1.5" opacity=".62"/>
+              <circle cx="60" cy="60" r="26" fill="none" stroke="#C1121F" stroke-width="5"/>
+              <circle cx="60" cy="60" r="15" fill="#12100F" stroke="#FAF7F0" stroke-width="1.6"/>
+              <rect x="56.5" y="56.5" width="7" height="7" fill="#C1121F"/>
+            </svg>
+          </div>
+          <div class="txt">
             <div class="pt" id="pinTitle"></div>
             <div class="ps" id="pinSub"></div>
-            <span class="seal"></span>
           </div>
-          <svg class="blade" viewBox="0 0 60 180" xmlns="http://www.w3.org/2000/svg">
-            <!-- 白描边只比本体宽一圈：宽了会变成「白刀片配黑芯」，反过来像玩具 -->
-            <g fill="#FAF7F0">
-              <circle cx="30" cy="14" r="8" fill="none" stroke="#FAF7F0" stroke-width="9"/>
-              <rect x="20.4" y="22.4" width="19.2" height="39.2" rx="2.6"/>
-              <rect x="10.4" y="60.4" width="39.2" height="12.2" rx="2"/>
-              <path d="M21.4 71 L38.6 71 L34.8 158 L30 176 L25.2 158 Z"/>
-            </g>
-            <!-- 本体：尾环是苦无那种空心圈，柄短、刃长——这是匕首不是短剑 -->
-            <g fill="#0B0B0B">
-              <circle cx="30" cy="14" r="8" fill="none" stroke="#0B0B0B" stroke-width="5.5"/>
-              <rect x="22" y="24" width="16" height="36" rx="1.8"/>
-              <rect x="12" y="62" width="36" height="9" rx="1"/>
-              <path d="M23 71 L37 71 L33.8 157 L30 174 L26.2 157 Z"/>
-            </g>
-            <!-- 缠柄：三道细线，粗了就像糖棍 -->
-            <g stroke="#FAF7F0" stroke-width="1.6" stroke-linecap="round">
-              <path d="M23 30 L37 34"/><path d="M23 39 L37 43"/><path d="M23 48 L37 52"/>
-            </g>
-            <!-- 红只留一道，跟纸上的红是同一支笔 -->
-            <rect x="22" y="53.5" width="16" height="4" fill="#C1121F"/>
-          </svg>
         </div>
       </div>
     </div>
@@ -2223,7 +2226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if(!restBar.isOn()) restBar.begin(p);
         restBar.tick(p);      // 只靠真实播放位置推进，暂停就冻住
       } else restBar.end();
-      if(layoutMode==='card') syncPin('blank');   // 间奏：一张空白纸片被钉在那儿
+      if(layoutMode==='card') syncPin('blank');   // 间奏：没有词，只剩那圈靶环在转
     }
 
     // ---- 换句：整条带子右移一格，最右那列滑出窗口并淡掉 ----
@@ -2489,7 +2492,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if(k==='title' && layoutMode==='reveal') specBar.begin(); else specBar.exit();
         if(layoutMode==='card'){
           if(changed){ cardClear(); }
-          // 纯音乐：一张钉住的小纸片，上面是歌名和歌手；没有歌名就是一叠空纸
+          // 纯音乐：靶环 + 红条歌名 + 黑条歌手；没有歌名就只剩靶环
           if(k==='title') syncPin('title', s.cur||'', s.next||''); else syncPin('off');
         }
         setText(w2, s.next); setText(w3, '');
