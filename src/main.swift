@@ -1290,9 +1290,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       display:flex;flex-direction:column;align-items:center;
       width:calc((var(--fs,22px) + 2px)*1.55);pointer-events:none;
       z-index:5;will-change:transform;}
-    /* 间奏时那一叠词已经唱完了，让位给钉在墙上的纸片；拖回去还能原样回来。
-       这里用硬切不用过渡：这一下是「收走了」，淡出反而像还没唱完。 */
-    #cards.hide{opacity:0;transition:none;}
+    /* 间奏时不藏这一叠，交给 cardDissolve 走和换句同一套撕裂：
+       纸是一张张被抽走的，散完 #cards 里本来也空了，不需要再盖一层 opacity。 */
     /* 预告信的纸片整体比别的排版大 2：字号放在 .slip 上，
        纸上的字是相对它的 em，撕走时的克隆（挂到 #tear 下）也继承同一档，不会缩水。 */
     .slip{position:relative;display:block;transform-origin:50% 50%;
@@ -1553,7 +1552,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // 纯音乐状态不会重进 render，切回逐词浮现时得自己把谱子重新立起来
       if(kind==='title' && n==='reveal') specBar.begin();
       // 离开预告信时把纸片和那刀一起收干净；切进来时若正在放纯音乐，得自己把纸片钉上
-      if(n!=='card'){ cardClear(); syncPin('off'); cardWrap.classList.remove('hide'); }
+      if(n!=='card'){ cardClear(); syncPin('off'); }
       else if(kind==='title' && lastState) syncPin('title', lastState.cur||'', lastState.next||'');
       if(changed && kind==='lyrics' && lastState){
         lastIdx=-100;
@@ -2082,6 +2081,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       slips=[];
       for(const el of Array.from(tearLayer.children)) el.remove();
     }
+    // 进间奏时这一叠不该凭空消失，该像换句那样被撕走。
+    // 手法完全复用 tearCards：它已经把「哪些纸算出现过」（k>0.15）、每张的
+    // 延迟/时长/曲线/景深都算好了，这里只补上换句时不存在的收尾——
+    // 后面没有新句接上，所以撕完得自己把本体清掉。
+    // 顺序不能反：tearCards 要量每张纸的 rect 去做视口定位，先清就量不到了。
+    function cardDissolve(){
+      if(!slips.length) return;       // 幂等：每帧都会被调到，散完就直接走开
+      tearCards(true);                // true = 间奏版：没有新纸遮着窗口右缘，横移收一档
+      cardWrap.textContent='';
+      slips=[];
+    }
     // 红:黑:白 = 1:3:6。有色纸只插在白纸之间的空隙里，一格最多一张，
     // 所以永远不会两张红或两张黑挨着；位置与谁当红都由句号做种子，同句重绘不变。
     function cardColors(n, seed){
@@ -2244,11 +2254,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       void d.offsetHeight;             // 先落一次样式，进场动画才会从头播
       d.classList.add('stamp-in');
     }
-    function tearCards(){
+    // calm = 间奏/纯音乐用：那时没有新纸挡在前面，右边只剩 --pad 那么宽的空档，
+    // 照换句的量走会在窗口右缘被切成一条直线，所以横移按 0.55 收一档，靠抬高与褪色收场。
+    function tearCards(calm){
       const live=[];
       for(let i=0;i<slips.length;i++) if(slips[i].k>0.15) live.push(i);
       const n=live.length; if(!n) return;
       const mid=(n-1)/2;
+      const cx=calm?0.55:1;
       const fromMid=Math.random()<.6;      // 多数从中缝两头断，偶尔从最上面往下传
       const phase=Math.random()*TEAR_DEPTH.length|0;
       for(let j=0;j<n;j++){
@@ -2260,11 +2273,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 少数留下来「被风卷」——先原地飘一点再猛地被带走，乱就乱在这几张身上。
         const out=Math.random()<.65;
         let tx,sc,ay,mag,sm;
-        if(d===0){ tx=16+Math.random()*8; sc=.83+Math.random()*.05;
+        if(d===0){ tx=(16+Math.random()*8)*cx; sc=.83+Math.random()*.05;
                    ay=-(2+Math.random()*3); mag=3+Math.random()*4; sm=.94; }
-        else if(d===1){ tx=28+Math.random()*10; sc=.92+Math.random()*.04;
+        else if(d===1){ tx=(28+Math.random()*10)*cx; sc=.92+Math.random()*.04;
                    ay=-(4+Math.random()*4); mag=6+Math.random()*6; sm=.97; }
-        else { tx=42+Math.random()*10; sc=1+Math.random()*.06;
+        else { tx=(42+Math.random()*10)*cx; sc=1+Math.random()*.06;
                    ay=-(7+Math.random()*5); mag=9+Math.random()*9; sm=1.01; }
         const dur=out?240+Math.random()*90:380+Math.random()*90;
         const span=fromMid?Math.abs(j-mid)/Math.max(1,mid):j/Math.max(1,n-1);
@@ -2344,7 +2357,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       // 逐词浮现这套里，间奏那列站着棍子，三点让开；预告信这套两样都不要
       dots.classList.toggle('on', on && layoutMode==='scan');
-      if(layoutMode==='card') cardWrap.classList.toggle('hide', on);
+      // 预告信：进间奏时把这一叠撕走（不是藏起来），散完面板自然是空的
+      if(layoutMode==='card' && on) cardDissolve();
       if(!on){
         for(const d of dotEls) d.classList.remove('on');
         if(restBar.isOn()) restBar.end();     // exit() 已经在退场的不再打断它
