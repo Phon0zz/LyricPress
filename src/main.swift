@@ -1529,14 +1529,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #stow .flyw.stow{transform-origin:50% 0%;
         animation:cardstow var(--dur,760ms) 0ms cubic-bezier(.30,.02,.34,1) both;
         will-change:transform;}
-    /* 落定之后把字去掉。纸压到 3.4px 高，字会糊成一条黑道，
-       整摞看着像块砖；去掉墨、只留纸边和一道底影，才是一沓纸的侧脸。
-       飞行途中字还在——那一段要让人认出「飞上去的是哪一张」。 */
+    /* 落定之后把这张纸「放回空白」：字去掉，黑纸红纸也一并褪回纸色。
+       压到 3.4px 高的时候，字会糊成一条黑道，黑纸是纯黑、红纸是纯红，
+       二十张摞起来就成了斑马线——读不出「一沓纸」，只像一叠色块。
+       飞行途中这些都还在：那一段要让人认出「飞上去的是哪一张」，
+       落定之后它才变回一张没有字的纸边。剪口也一并抹掉：
+       百分比 polygon 切在 3.4px 上只剩锯齿。 */
     #stow .flyw.stow.flat .face{color:transparent !important;text-shadow:none !important;
-        transition:color .18s linear;}
+        background:#F5F1E8 !important;clip-path:none !important;filter:none;
+        transition:color .18s linear,background-color .18s linear;}
     #stow .flyw.stow::after{content:'';position:absolute;left:0;right:0;bottom:0;
-      height:1px;background:rgba(0,0,0,.42);pointer-events:none;}
-    #stow .flyw.stow.flat .face{filter:none;}
+      height:1px;background:rgba(0,0,0,.30);pointer-events:none;}
     @keyframes cardstow{
       0%{transform:translate(0,0) rotate(var(--r0,0deg)) scaleY(1);}
       14%{transform:translate(calc(var(--sx,0px)*.16),calc(var(--sy,0px)*.10))
@@ -2251,6 +2254,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       c.style.left='0'; c.style.top='0'; c.style.margin='0';
       c.style.width=w+'px'; c.style.height=h+'px';
       c.style.opacity='1'; c.style.transform='none';
+      // 必须显式抹掉 visibility：cloneNode 连内联样式一起复制，
+      // 谁要是先把本体设成 hidden 再克隆，飞出去的就是一张隐形纸。
+      // 收摞正是这个顺序，结果整段动画在跑、屏幕上却什么都没有。
+      c.style.visibility='visible';
       return c;
     }
     function cardClear(){
@@ -2261,17 +2268,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       for(const el of Array.from(tearLayer.children)) el.remove();
       for(const el of Array.from(stowLayer.children)) el.remove();
     }
-    /* ---- 间奏：塌陷 + 余韵 ----
-       以前是把整叠一下撕走，屏幕一直空到下一句飞进来——四五秒的间奏看着像掉帧。
-       现在改成纸自己掉下去：
-         · 从最下面一张起，一张接一张脱落、掉出窗口下沿，间隔照间奏长度均分，
-           整段间奏都在动，越掉越快（重力曲线）；
-         · 最上面那张（这一句的起头字）不塌，留在原地——间奏里这一句只剩一个字；
-         · 间奏很长时，那个字极缓地往下沉几像素，像被风慢慢带远。
-       留起头字而不是末字，是因为塌陷本身是从下往上：末字在最下面，留着它说不通；
-       起头字压在窗口顶上，塌完正好单独挂着，读出来就是「这一句只剩起头」。
-       长句折过的话，起头字已经收进顶上那一摞的封面，那一摞原地不动当余韵，
-       窗口里的纸就全都可以塌。 */
+    /* ---- 间奏：把这一句收进顶上一摞 ----
+       以前是整叠一下撕走，屏幕空到下一句飞进来，四五秒的间奏看着像掉帧。
+       也试过让纸往下掉：单列竖排几乎顶满窗口，最后一张下方只剩 26 像素
+       （左 48、右 31、上 37），任何「走出去」的动作都只有一眨眼，读起来就是消失。
+       所以换个方向——往上收：
+         · 从最下面一张起，逐张飞到窗口顶端，落到这一句起头那张的位置；
+         · 每张落点比上一张高 3.4px，二十张正好堆出 68px 的一沓；
+         · 落定后去掉墨、压到纸厚的十分之一，只留一条纸边，像一沓纸的侧脸；
+         · 整段收摞占间奏长度的 78%，剩下那截留给这沓纸自己待着。
+       收齐之后屏幕上没有字了，只有那一沓纸边——这是「这一句被收好了」，
+       不是「只剩一个字」：要留字就得挤在 71px 里每张 1.15px，叠出来看不见。 */
     let sinkQ=[], sunkN=0, sinkT0=0, sinkSpan=0, sinkOn=false;
     // 收摞：落点（x、y）和已经收上来几张——摞的厚度就靠它累
     let stowX=0, stowY=0, stowN=0;
@@ -2295,14 +2302,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       sinkQ = live.slice();
       sunkN=0; sinkT0=t1; sinkSpan=Math.max(0.1,nextT0-t1);
       stowN=0;
-      // 摞从哪儿起：这一句起头那张的下沿。长句折过的话，它已经在顶上那摞里了
+      // 摞从哪儿起：这一句起头那张的顶边，和它左对齐。
       const cap = pileCover ? pileCover.el.querySelector('.face')
                             : (slips[0] && slips[0].el.querySelector('.face'));
       if(cap){
         const cr=cap.getBoundingClientRect();
-        stowX=cr.left; stowY=cr.top;      // 从起头那张的顶边起摞
+        stowX=cr.left; stowY=cr.top;
       }else{
         stowX=0; stowY=48;
+      }
+      /* 长句折过的（顶上已经立着一摞），收起的新纸要压到那一摞下面去。
+         直接盖上去会和折条打架：封面被二十条纸边切成一块黑楔子，
+         看着像烧糊了。所以把起摞点挪到那一摞的下沿。 */
+      if(pileCover){
+        let b=pileCover.el.getBoundingClientRect().bottom;
+        for(const it of pile){
+          const rr=it.el.getBoundingClientRect();
+          if(rr.bottom>b) b=rr.bottom;
+        }
+        stowY=b+2;
       }
     }
     /* 收一张：从原位一路飞到顶端，落定后纵向压成一条留在那儿。
@@ -2313,8 +2331,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       const f=s.el.querySelector('.face');
       if(!f) return;
       const r=f.getBoundingClientRect();
-      // 本体只设「看不见」，不摘：它在 flex 列里，摘掉上面的纸会往下挤一格
-      s.el.style.visibility='hidden';
       if(r.width<2||r.height<2) return;
       const k=stowN++;                 // 第几个被收（0 = 最下面那张）
       // 横向错开：以摞的中线为准左右各摊一点，20 张摊开 14px，边上能数出层。
@@ -2333,22 +2349,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // 落进摞里要把角度收平，歪着摞不起来
       w.style.setProperty('--r1',(s.rot*0.25).toFixed(1)+'deg');
       // 行程越远飞得越久；下面几张距离最长，慢一点才看得出是在往上去
-      w.style.setProperty('--dur',Math.min(1250,Math.max(660,520+0.55*Math.abs(ty))).toFixed(0)+'ms');
+      const dur=Math.min(1250,Math.max(660,520+0.55*Math.abs(ty)));
+      w.style.setProperty('--dur',dur.toFixed(0)+'ms');
       w.appendChild(cloneSlip(s, r.width, r.height));
       /* 落定这一刻换成真高度。
          动画里是用 scaleY 压的，压完连伪元素那道 1px 的纸边也一起变成 0.1px，
          整摞就淡成几丝灰线。这里把 scaleY 撤掉、直接把 height 改成纸厚的十倍之一，
-         纸边才是实打实的一像素。位置不变：origin 本来就在顶边。 */
+         纸边才是实打实的一像素。位置不变：origin 本来就在顶边。
+
+         用定时器而不是 animationend：一层上同时有二十来个动画，
+         animationend 漏掉的比想象中多（实测二十张只落到六张），
+         漏掉的会一直保持压扁的字，整摞就糊成一条黑带。
+         两条都挂上、靠 done 保证只跑一次，谁先到都不影响结果。 */
       const r1=s.rot*0.25;
-      w.addEventListener('animationend',function(e){
-        if(e.target!==w) return;
+      let done=false;
+      const finish=function(){
+        if(done) return;
+        done=true;
         w.style.animation='none';
         w.style.transform='translate('+tx.toFixed(1)+'px,'+(ty+1).toFixed(1)+'px) rotate('+r1.toFixed(1)+'deg)';
         w.style.height=(r.height*0.10).toFixed(1)+'px';
         w.style.overflow='hidden';
         w.classList.add('flat');
-      });
+      };
+      w.addEventListener('animationend',function(e){ if(e.target===w) finish(); });
+      setTimeout(finish, dur+60);
       stowLayer.appendChild(w);
+      // 本体最后才设「看不见」，不摘：它在 flex 列里，摘掉上面的纸会往下挤一格。
+      // 顺序要紧——先隐藏再克隆的话，副本会带着 visibility:hidden 飞出去。
+      s.el.style.visibility='hidden';
     }
     function cardSinkTick(p, span){
       if(!sinkOn){ sinkOn=true; cardSinkInit(); }
@@ -2382,30 +2411,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       sunkN=0;
     }
     // 余韵：8 秒之后才开始缓沉，最多 6px。四五秒的间奏里完全看不出任何位移。
+    /* 余韵：八秒之后开始极缓地下沉，最多 6px。
+       只有「长句折过、顶上立着一摞」时才动——那一摞是这一句的实体，
+       沉一点像被风慢慢带远。普通间奏已经被收成一沓纸边，不再动，一动就散。 */
     function humLast(p){
+      if(!pileCover) return;
       const dt=p-sinkT0;
       if(dt<=8) return;
       const dy=Math.min(6,(dt-8)*0.5);
-      if(pileCover){
-        if(Math.abs(dy-(pileCover.hum||0))<0.4) return;
-        pileCover.hum=dy;
-        // 整摞一起沉：只动封面的话，下面那几条折条会留在原处，摞就散开了
-        const sink=function(it){
-          it.el.style.transition='transform 1.4s linear';
-          it.el.style.transform=pileStyle(it, dy);
-        };
-        sink(pileCover);
-        for(const it of pile) sink(it);
-        return;
-      }
-      const s=slips[0];
-      if(!s || s.k<1) return;
-      // 收上来的那一摞不动：封面一沉、底下压着的纸条不跟，摞就散了
-      return;
-      if(Math.abs(dy-(s.hum||0))<0.4) return;
-      s.hum=dy;
-      s.el.style.transition='transform 1.4s linear';
-      s.el.style.transform='translate('+s.dx+'px,'+dy.toFixed(1)+'px) rotate('+s.rot.toFixed(1)+'deg)';
+      if(Math.abs(dy-(pileCover.hum||0))<0.4) return;
+      pileCover.hum=dy;
+      // 整摞一起沉：只动封面的话，底下那几条折条会留在原处，摞就散开了
+      const sink=function(it){
+        it.el.style.transition='transform 1.4s linear';
+        it.el.style.transform=pileStyle(it, dy);
+      };
+      sink(pileCover);
+      for(const it of pile) sink(it);
     }
     // 红:黑:白 = 1:3:6。有色纸只插在白纸之间的空隙里，一格最多一张，
     // 所以永远不会两张红或两张黑挨着；位置与谁当红都由句号做种子，同句重绘不变。
