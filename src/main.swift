@@ -327,7 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let hNames = ["left", "center", "right"]
     let vNames = ["top", "middle", "bottom"]
-    let lNames = ["scan", "reveal"]
+    let lNames = ["scan", "reveal", "card"]
 
     @objc func setAnchorH(_ sender: NSMenuItem) {
         anchorH = hNames[sender.tag]
@@ -845,7 +845,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let layItem = NSMenuItem(title: "排版方式", action: nil, keyEquivalent: "")
         let layMenu = NSMenu()
-        for (idx, pair) in [("逐字点亮", "scan"), ("逐词浮现", "reveal")].enumerated() {
+        for (idx, pair) in [("逐字点亮", "scan"), ("逐词浮现", "reveal"), ("预告信", "card")].enumerated() {
             let item = NSMenuItem(title: pair.0, action: #selector(setLayoutMode(_:)), keyEquivalent: "")
             item.target = self
             item.tag = idx
@@ -1275,6 +1275,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         text-shadow:0 0 .10em var(--hlg,transparent),
                    0 0 .28em var(--glw,transparent),
                    0 0 .58em var(--glw,transparent);}
+
+    /* ---- 第三种排版：预告信 ----
+       一个词剪成一张纸，纸与纸叠着贴。配色锁死成纸白/血红/墨黑三色，
+       不吃上面那套 --c1 透明度衰减——这套是平涂的印刷品，不是发光的字。
+       前两套的所有规则都不作用于这里，这里也不反向污染它们。 */
+    body[data-layout="card"] #w2,
+    body[data-layout="card"] #w3{display:none !important;}
+    /* 旧的两层只留布局、不留墨：opacity 而不是 display，量尺寸的函数还要用它们 */
+    body[data-layout="card"] #curDim,
+    body[data-layout="card"] #curLit{opacity:0 !important;}
+    body[data-layout="card"] #cstage.rest .col{opacity:0 !important;}
+    #cards{position:absolute;top:var(--pad,40px);right:var(--pad,40px);
+      display:flex;flex-direction:column;align-items:center;
+      width:calc(var(--fs,22px)*1.55);pointer-events:none;
+      z-index:5;will-change:transform;}
+    /* 间奏时那一叠词已经唱完了，让位给钉在墙上的纸片；拖回去还能原样回来。
+       这里用硬切不用过渡：这一下是「收走了」，淡出反而像还没唱完。 */
+    #cards.hide{opacity:0;transition:none;}
+    .slip{position:relative;display:block;transform-origin:50% 50%;
+      box-shadow:3px 4px 0 rgba(0,0,0,.62);will-change:transform,opacity;}
+    #cards .slip{margin-top:calc(var(--fs,22px)*.02);}
+    #cards .slip:first-child{margin-top:0;}
+    .slip .face{display:block;writing-mode:vertical-rl;text-orientation:mixed;
+      font-size:calc(var(--fs,22px)*.94);line-height:1.0;letter-spacing:.03em;
+      padding:.12em .14em;background:#FAF7F0;color:#0B0B0B;
+      white-space:nowrap;text-shadow:none;overflow:hidden;}
+    .slip .face i{display:inline-block;font-style:normal;
+      transition:none;will-change:transform;}
+    .slip.r .face{background:#C1121F;color:#FAF7F0;}
+    .slip.k .face{background:#0B0B0B;color:#FAF7F0;}
+    /* 纸片不是规矩的长方形：一角斜切，或一条边带着锯齿 */
+    .slip .face.c1{clip-path:polygon(3% 0,100% 2%,97% 97%,0 100%);}
+    .slip .face.c2{clip-path:polygon(0 0,100% 0,96% 11%,100% 23%,95% 35%,100% 48%,
+                                    96% 61%,100% 74%,95% 87%,100% 100%,0 100%);}
+    #tear{position:fixed;left:0;top:0;width:100%;height:100%;
+      pointer-events:none;z-index:9;}
+    #tear .slip{position:absolute;margin:0;}
+    #tear .slip.fly{animation:cardtear .42s cubic-bezier(.3,.55,.3,1) both;}
+    @keyframes cardtear{
+      to{transform:translate(var(--tx,90px),var(--ty,-50px)) rotate(var(--tr,30deg)) scale(.94);
+         opacity:0;}
+    }
+    /* 间奏与纯音乐：一张被小刀钉住的小纸片。频谱棍不参与这套。 */
+    #pin{position:absolute;top:calc(var(--pad,40px) + var(--fs,22px)*1.1);
+      right:var(--pad,40px);
+      width:calc(var(--fs,22px)*1.62);display:none;pointer-events:none;z-index:6;}
+    body[data-layout="card"] #pin.on{display:block;}
+    /* 落下来那一下只动位置，不动透明度：万一动画没跑起来（窗口被遮住、
+       系统开了减弱动态），纸片也必须是看得见的——看不见等于这个状态不存在。 */
+    #pin .pw{position:relative;transform-origin:52% 6%;opacity:1;}
+    #pin.landed .pw{animation:pinland 420ms cubic-bezier(.16,.92,.2,1) both;}
+    @keyframes pinland{
+      0%{transform:translateY(-30px) rotate(-5deg) scale(1.06);}
+      58%{transform:translateY(3px) rotate(3deg) scale(1);}
+      74%{transform:translateY(-1px) rotate(2.4deg);}
+      100%{transform:translateY(0) rotate(2.6deg);}
+    }
+    #pin .paper{position:relative;display:flex;flex-direction:column;align-items:center;
+      justify-content:center;gap:.26em;min-height:2.4em;
+      padding:.42em .3em .5em;background:#FAF7F0;box-shadow:3px 4px 0 rgba(0,0,0,.6);}
+    #pin.blank .paper{width:calc(var(--fs,22px)*1.05);
+      min-height:calc(var(--fs,22px)*1.7);padding:.26em;gap:0;}
+    #pin .pt{writing-mode:vertical-rl;text-orientation:mixed;white-space:nowrap;
+      font-family:"Heiti SC","PingFang SC",sans-serif;font-weight:600;
+      font-size:calc(var(--fs,22px)*.60);line-height:1.05;letter-spacing:.05em;color:#0B0B0B;}
+    #pin .ps{writing-mode:vertical-rl;text-orientation:mixed;white-space:nowrap;
+      font-family:"Songti SC","STSong",serif;font-size:calc(var(--fs,22px)*.34);
+      color:#C1121F;letter-spacing:.08em;}
+    #pin .seal{position:absolute;right:.2em;bottom:.22em;width:.34em;height:.34em;background:#C1121F;}
+    /* 刀在纸后面：只有露在纸外的刀身看得见，扎进去的那截被纸盖住——
+       这样才是「钉穿」，而不是「把刀摆在纸上面」。 */
+    #pin .paper{position:relative;z-index:2;}
+    #pin .blade{position:absolute;right:-.34em;top:-1.15em;width:1.12em;height:auto;
+      z-index:1;transform:rotate(-24deg);filter:drop-shadow(1px 2px 0 rgba(0,0,0,.5));}
     </style></head><body data-kind="idle">
     <div id="wrap">
       <div id="strip">
@@ -1288,6 +1362,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       <div class="dots" id="dots"><i></i><i></i><i></i></div>
       <div id="restcol"></div>
       <div id="spec"></div>
+      <div id="cards"></div>
+      <div id="tear"></div>
+      <div id="pin">
+        <div class="pw">
+          <div class="paper">
+            <div class="pt" id="pinTitle"></div>
+            <div class="ps" id="pinSub"></div>
+            <span class="seal"></span>
+          </div>
+          <svg class="blade" viewBox="0 0 24 92" xmlns="http://www.w3.org/2000/svg">
+            <polygon points="12,36 17,50 15,88 12,92 9,88 7,50" fill="#D2D2D2"/>
+            <polygon points="12,36 17,50 15,88 12,92" fill="#9A9A9A"/>
+            <rect x="3" y="30" width="18" height="6" fill="#242424"/>
+            <rect x="6" y="2" width="12" height="29" fill="#111111"/>
+            <rect x="6" y="8" width="12" height="3" fill="#C1121F"/>
+            <rect x="6" y="15" width="12" height="3" fill="#C1121F"/>
+            <rect x="6" y="22" width="12" height="3" fill="#C1121F"/>
+          </svg>
+        </div>
+      </div>
     </div>
     <script>window.__err=[];window.onerror=function(m,src,l,c){window.__err.push(m+' @'+l+':'+c);};</script>
     <script>
@@ -1371,7 +1465,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       s.setProperty('--cw',Math.round(px*1.45)+'px');
       s.setProperty('--pad',Math.round(px*1.8)+'px');
       requestAnimationFrame(()=>{ if(kind==='lyrics'){ layoutChars(); measure(); }
-                                  else { specBar.rebuild(); restBar.rebuild(); } });
+                                  else { specBar.rebuild(); restBar.rebuild(); }
+                                  // 纸片的字号是从 --fs 派生的，换了字号得整叠重贴
+                                  if(layoutMode==='card' && kind==='lyrics'){
+                                    buildCards(lastState&&typeof lastState.idx==='number'?lastState.idx:-1);
+                                    paintAt(nowPos());
+                                  } });
     }
     function setColumns(on){ w2.style.display = on?'':'none'; }
     // 排版方式：切换时按同一份数据重建，避免残留上一种状态的字形
@@ -1385,6 +1484,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       specBar.end();
       // 纯音乐状态不会重进 render，切回逐词浮现时得自己把谱子重新立起来
       if(kind==='title' && n==='reveal') specBar.begin();
+      // 离开预告信时把纸片和那刀一起收干净；切进来时若正在放纯音乐，得自己把纸片钉上
+      if(n!=='card'){ cardClear(); syncPin('off'); cardWrap.classList.remove('hide'); }
+      else if(kind==='title' && lastState) syncPin('title', lastState.cur||'', lastState.next||'');
       if(changed && kind==='lyrics' && lastState){
         lastIdx=-100;
         render(lastState);
@@ -1550,6 +1652,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 逐单元点亮：唱过的钉死为亮，正在唱的那个做字内上下渐变
     function paintAt(p){
       if(!toks.length) return;
+      if(layoutMode==='card'){ paintCard(p); return; }
       if(layoutMode==='reveal'){ paintReveal(p); return; }
       let seenHot=false;
       for(let i=0;i<toks.length;i++){
@@ -1677,6 +1780,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // 长句：随唱到的位置把整列轻轻向上带，尾巴就露出来了
     function paintScroll(p){
+      if(layoutMode==='card') return;    // 那一叠纸自己按进度上移，不走列位移
       if(overflow<=0.5) return;
       let prog = t1>t0 ? (p-t0)/(t1-t0) : 1;
       prog = Math.max(0,Math.min(1,prog));
@@ -1863,6 +1967,161 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     const specBar=makeBarCol(document.getElementById('spec'), 0.92);
     const restBar=makeBarCol(document.getElementById('restcol'), 0.94);
 
+    // ---- 第三种排版：预告信 ----
+    // 一个词一张剪下来的纸，纸与纸叠着贴。配色锁死：纸白 / 血红 / 墨黑，
+    // 不读 --c1 那套透明度衰减——这套是平涂印刷品，重色块不重光。
+    // 时间轴上「提前一个词」：某张纸的贴出时刻 = 前一个词开口的时刻（leadAt 已算好），
+    // 所以画面上永远比声音多一个词，纸先到、字后唱到。
+    const CARD_ENTRY=0.12;      // 贴上去用多久（秒）
+    const SLIP_FONTS=[
+      {f:'"Songti SC","STSong",serif',w:'400'},
+      {f:'"Heiti SC","PingFang SC",sans-serif',w:'600'},
+      {f:'"Kaiti SC","STKaiti",serif',w:'400'},
+      {f:'"Yuanti SC","Hiragino Sans GB",sans-serif',w:'500'},
+      {f:'"HanziPen SC","Hannotate SC",cursive',w:'400'}
+    ];
+    const cardWrap=document.getElementById('cards');
+    const tearLayer=document.getElementById('tear');
+    const pinEl=document.getElementById('pin');
+    const pinTitle=document.getElementById('pinTitle');
+    const pinSub=document.getElementById('pinSub');
+    let slips=[], cardOverflow=0, pinMode='', pinTxt='';
+
+    // 纸片长什么样必须由种子定死：每帧重抽的话整面墙会像噪点一样抖。
+    function h32(a,b){
+      let h=(Math.imul(a|0,73856093)^Math.imul(b|0,19349663))>>>0;
+      h=Math.imul(h^(h>>>15),2246822519)>>>0;
+      return (h^(h>>>13))>>>0;
+    }
+    function cardClear(){
+      cardWrap.textContent='';
+      slips=[];
+      for(const el of Array.from(tearLayer.children)) el.remove();
+    }
+    function buildCards(lineIdx){
+      cardWrap.textContent='';
+      slips=[];
+      cardOverflow=0;
+      cardWrap.style.transform='translateY(0)';
+      if(!toks.length) return;
+      const fs=pxVar('--fs')||22;
+      const items=[];
+      for(let i=0;i<toks.length;i++) if(toks[i].k!=='sp') items.push(i);
+      if(!items.length) return;
+      const seed=((lineIdx>=0?lineIdx:0)*977+13)|0;
+      // 红与黑都是「层级工具」，不是花样：一句最多各一块，而且不许挨着。
+      // 撒开了就变成番茄酱，糊在一起就成了黑疙瘩——这都是亲手试出来的教训。
+      const ri=items.length>=3 ? h32(seed,7)%items.length : -1;
+      let bi=items.length>=4 ? h32(seed,11)%items.length : -1;
+      if(bi>=0 && Math.abs(bi-ri)<2) bi=-1;
+      for(let n=0;n<items.length;n++){
+        const ti=items[n], tk=toks[ti];
+        let c=0;
+        for(const ch of Array.from(tk.s)) c+=ch.codePointAt(0);
+        const h=h32(seed+n*31,c), g=h32(seed+n*17,c+5);
+        const sl=document.createElement('span');
+        sl.className='slip';
+        const face=document.createElement('b');
+        face.className='face';
+        const ink=document.createElement('i');
+        ink.textContent=tk.s;
+        face.appendChild(ink);
+        sl.appendChild(face);
+        if(n===ri) sl.className='slip r';
+        else if(n===bi) sl.className='slip k';
+        // 字体、边型、倾角、左右偏移、字号、内边距——六轴都从种子里取
+        const fam=SLIP_FONTS[h%SLIP_FONTS.length];
+        face.style.fontFamily=fam.f;
+        face.style.fontWeight=fam.w;
+        const edge=h%3;
+        if(edge===1) face.className+=' c1';
+        else if(edge===2) face.className+=' c2';
+        face.style.fontSize=(0.84+((h>>>9)%6)*0.05).toFixed(3)+'em';
+        const pad=0.06+(g%5)*0.05;
+        face.style.padding=pad.toFixed(3)+'em '+(pad*0.72).toFixed(3)+'em';
+        const rot=-9+((h>>>5)%181)/10;
+        const dx=((g>>>7)%19)-9;
+        // 剪下来的字很少正好在纸片正中：让它偏个两三像素，才像随手一剪
+        const iox=((h>>>11)%7)-3, ioy=((g>>>11)%7)-3;
+        let tp=leadAt[ti];
+        if(tp==null||tp===undefined) tp=starts[tk.a]||0;
+        sl.style.opacity='0';
+        sl.style.transform='translate('+dx+'px,'+(-fs*0.22).toFixed(1)+'px) rotate('+(rot+13).toFixed(1)+'deg) scale(1.18)';
+        cardWrap.appendChild(sl);
+        slips.push({el:sl, ink:ink, fs:fs, rot:rot, dx:dx, tp:tp, io:[iox,ioy], k:-1});
+      }
+      const avail=window.innerHeight-pxVar('--pad')*2;
+      cardOverflow=Math.max(0, cardWrap.scrollHeight-avail);
+    }
+    // 全部由歌词时钟算：暂停会冻在半空，拖回去纸片会自己缩回没贴的状态。
+    function paintCard(p){
+      for(let i=0;i<slips.length;i++){
+        const s=slips[i];
+        let k=(p-s.tp)/CARD_ENTRY;
+        if(k<=0){
+          if(s.k!==0){
+            s.k=0;
+            s.el.style.opacity='0';
+            s.el.style.transform='translate('+s.dx+'px,'+(-s.fs*0.22).toFixed(1)+'px) rotate('+
+              (s.rot+13).toFixed(1)+'deg) scale(1.18)';
+          }
+          continue;
+        }
+        if(k>1) k=1;
+        if(k===1 && s.k===1) continue;
+        s.k=k;
+        const e=1-Math.pow(1-k,3), q=1-e;      // 硬停，不回弹
+        s.el.style.opacity=(k<0.3?(k/0.3):1).toFixed(2);
+        s.el.style.transform='translate('+s.dx+'px,'+(-s.fs*0.22*q).toFixed(1)+'px) rotate('+
+          (s.rot+13*q).toFixed(1)+'deg) scale('+(1+0.18*q).toFixed(3)+')';
+        // 套印不准：墨先偏一点再归位，看着像印上去的而不是排上去的
+        s.ink.style.transform='translate('+(s.io[0]+1.8*q).toFixed(2)+'px,'+(s.io[1]-1.4*q).toFixed(2)+'px)';
+      }
+      if(cardOverflow>0.5){
+        let prog=t1>t0?(p-t0)/(t1-t0):1;
+        prog=Math.max(0,Math.min(1,prog));
+        cardWrap.style.transform='translateY('+(-cardOverflow*prog).toFixed(1)+'px)';
+      }
+    }
+    // 换句：这一叠纸被撕走。本体立刻收掉，纸在浮层里各自飞散。
+    function tearCards(){
+      for(const s of slips){
+        if(s.k<=0.15) continue;
+        const r=s.el.getBoundingClientRect();
+        if(r.width<2||r.height<2) continue;
+        const c=s.el.cloneNode(true);
+        c.style.position='absolute';
+        c.style.left=r.left+'px'; c.style.top=r.top+'px';
+        c.style.width=r.width+'px'; c.style.height=r.height+'px';
+        c.style.margin='0'; c.style.opacity='1';
+        c.style.transform='rotate('+s.rot.toFixed(1)+'deg)';
+        c.style.setProperty('--tx',(70+Math.random()*170).toFixed(0)+'px');
+        c.style.setProperty('--ty',(-40-Math.random()*140).toFixed(0)+'px');
+        c.style.setProperty('--tr',(s.rot+25+Math.random()*55).toFixed(0)+'deg');
+        c.classList.add('fly');
+        c.addEventListener('animationend',function(){ c.remove(); });
+        tearLayer.appendChild(c);
+      }
+      // 连着切句时别让浮层堆成山
+      while(tearLayer.children.length>30) tearLayer.firstChild.remove();
+    }
+    function syncPin(mode,title,sub){
+      if(!pinEl) return;
+      const t=title||'', s=sub||'';
+      if(mode===pinMode && (mode!=='title' || t===pinTxt)) return;
+      pinMode=mode;
+      if(mode==='off'){
+        pinEl.classList.remove('on','landed','blank');
+        return;
+      }
+      pinTxt=t; pinTitle.textContent=t; pinSub.textContent=s;
+      pinEl.classList.toggle('blank', mode==='blank');
+      pinEl.classList.add('on');
+      pinEl.classList.remove('landed');
+      void pinEl.offsetHeight;      // 重新起一次「钉上去」的动画
+      pinEl.classList.add('landed');
+    }
+
     function hideDots(){
       interlude=false;
       stage.classList.remove('rest');
@@ -1877,11 +2136,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         interlude=on;
         stage.classList.toggle('rest', on);
       }
-      // 逐词浮现这套里，间奏那列站着棍子，三点让开
-      dots.classList.toggle('on', on && !reveal);
+      // 逐词浮现这套里，间奏那列站着棍子，三点让开；预告信这套两样都不要
+      dots.classList.toggle('on', on && layoutMode==='scan');
+      if(layoutMode==='card') cardWrap.classList.toggle('hide', on);
       if(!on){
         for(const d of dotEls) d.classList.remove('on');
         if(restBar.isOn()) restBar.end();     // exit() 已经在退场的不再打断它
+        if(layoutMode==='card') syncPin('off');
         return;
       }
       const prog=Math.max(0,Math.min(1,(p-t1)/Math.max(0.1,span)));
@@ -1891,6 +2152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if(!restBar.isOn()) restBar.begin(p);
         restBar.tick(p);      // 只靠真实播放位置推进，暂停就冻住
       } else restBar.end();
+      if(layoutMode==='card') syncPin('blank');   // 间奏：一张空白纸片被钉在那儿
     }
 
     // ---- 换句：整条带子右移一格，最右那列滑出窗口并淡掉 ----
@@ -1915,6 +2177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       buildLine(s.cur||'', s.t0||0, s.t1||0, s.wt);
       setText(w2, s.next); setText(w3, s.next2);
       layoutChars(); measure(); setRiseVector();
+      if(layoutMode==='card') buildCards(typeof s.idx==='number'?s.idx:-1);
       paintAt(nowPos()); paintScroll(nowPos());
     }
     function placeNow(s){
@@ -2122,6 +2385,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       applySlots(s);
     }
 
+    // 预告信换句：这一叠纸被撕走，新句的纸立刻从头开始贴。
+    // 撕走的是浮层里的克隆，本体直接换掉，所以不留半秒空白。
+    function cardSwap(s){
+      if(slideTimer){ clearTimeout(slideTimer); slideTimer=0; }
+      strip.style.transition='none';
+      strip.style.transform='translateX(0)';
+      w3.classList.remove('in');
+      w3.style.opacity='0';
+      hideDots();
+      syncPin('off');
+      tearCards();
+      stage.style.transition='none';
+      stage.style.opacity='1';
+      applySlots(s);
+    }
+
     function render(s){
       lastState=s;
       const k=s.kind||'idle';
@@ -2137,6 +2416,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if(changed){ clearGhost(); finishGlow(); restBar.end(); }
         // 没有歌词的纯音乐：逐词浮现这套里换成文字棍频谱；其余状态、以及逐字点亮那套，一律收掉
         if(k==='title' && layoutMode==='reveal') specBar.begin(); else specBar.exit();
+        if(layoutMode==='card'){
+          if(changed){ cardClear(); }
+          // 纯音乐：一张钉住的小纸片，上面是歌名和歌手；没有歌名就是一叠空纸
+          if(k==='title') syncPin('title', s.cur||'', s.next||''); else syncPin('off');
+        }
         setText(w2, s.next); setText(w3, '');
         stage.style.transform='translateY(0)';
         w1.classList.remove('fade'); w2.classList.remove('fade'); w3.classList.remove('fade');
@@ -2145,12 +2429,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       kind='lyrics'; document.body.dataset.kind='lyrics';
       specBar.exit();      // 歌词一起来，纯音乐那列棍整列炸掉
+      if(layoutMode==='card') syncPin('off');   // 间奏的纸片等 updateRest 那边再立起来
 
       t0=s.t0||0; t1=s.t1||t0+6; nextT0=s.nextT0||t1+1;
       const idx=(typeof s.idx==='number')?s.idx:-1;
       const cont=(idx>=0 && lastIdx>=0 && idx===lastIdx+1);
       lastIdx=idx;
-      if(cont){ if(layoutMode==='reveal') revealSwap(s); else slideTo(s); } else placeNow(s);
+      if(cont){ if(layoutMode==='reveal') revealSwap(s); else if(layoutMode==='card') cardSwap(s); else slideTo(s); } else placeNow(s);
       // 间奏那列棍放在换句之后交出去：要靠刚立起来的新句第一个字当锤子。
       // 跳跃换句时 placeNow 已经把棍列收干净，这里自然什么都不做。
       restBar.exit(layoutMode==='reveal' && cont);
