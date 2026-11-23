@@ -2501,12 +2501,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 放不下了就把压在底下的那张淡掉。不封顶的话这一摞会顺着窗口一路长下去，盖住整句。
     function dropPile(it){
       const el=it.el;
-      el.style.transition='transform .30s cubic-bezier(.3,.7,.2,1), opacity .26s linear';
+      // 和纸片同一档时长：摞先散完、纸片还在飞，会像两件事
+      el.style.transition='transform .38s cubic-bezier(.3,.7,.2,1), opacity .34s linear';
       el.style.transform='translate('+it.tx.toFixed(1)+'px,'+(it.ty+9).toFixed(1)+'px)'+
         ' translate(-50%,-50%) rotate('+it.rot.toFixed(2)+'deg) scale('+
         (it.sx||1).toFixed(2)+','+it.sy.toFixed(3)+')';
       el.style.opacity='0';
-      setTimeout(function(){ el.remove(); },340);
+      setTimeout(function(){ el.remove(); },460);
     }
     // 换句 / 进间奏：这一摞跟着一起散，不是凭空留在窗口顶上
     function clearPile(instant){
@@ -2517,12 +2518,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       for(let i=0;i<gone.length;i++){
         const it=gone[i], el=it.el;
         if(instant){ el.remove(); continue; }
-        el.style.transition='transform .34s cubic-bezier(.3,.7,.2,1), opacity .30s linear';
+        el.style.transition='transform .44s cubic-bezier(.3,.7,.2,1), opacity .40s linear';
         el.style.transform='translate('+it.tx.toFixed(1)+'px,'+(it.ty-6).toFixed(1)+'px)'+
           ' translate(-50%,-50%) rotate('+it.rot.toFixed(2)+'deg) scale('+
           (it.sx||1).toFixed(2)+','+it.sy.toFixed(3)+')';
         el.style.opacity='0';
-        setTimeout(function(){ el.remove(); },380);
+        setTimeout(function(){ el.remove(); },520);
       }
     }
     /* 把顶上那张收进摞里：克隆进浮层，本体立刻摘掉。
@@ -2699,7 +2700,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                    ay=-(4+Math.random()*4); mag=6+Math.random()*6; sm=.97; }
         else { tx=(42+Math.random()*10)*cx; sc=1+Math.random()*.06;
                    ay=-(7+Math.random()*5); mag=9+Math.random()*9; sm=1.01; }
-        const dur=out?240+Math.random()*90:380+Math.random()*90;
+        // 飞行时长整体放宽一档：以前 240~330ms，纸刚离位就已经淡到看不见，
+        // 像是被「擦」掉而不是被抽走。现在留出足够的时间让它飞一段、慢慢散。
+        const dur=out?320+Math.random()*90:470+Math.random()*100;
         const span=fromMid?Math.abs(j-mid)/Math.max(1,mid):j/Math.max(1,n-1);
         const dl=span*85+Math.random()*14;
         const sign=Math.random()<.5?-1:1;
@@ -2727,11 +2730,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         c.style.width=r.width+'px'; c.style.height=r.height+'px';
         c.style.margin='0'; c.style.opacity='1';
         c.style.transform='none';            // 角度归外层管，内层别叠一次
-        // 远端化得急（走一点就没了），近端拖着最后一丝
+        // 渐隐全部改成按飞行时长的比例算，不再各档写死毫秒。
+        // 原来远端只给 110ms：纸刚离开原位就淡没了，看着像画面闪了一下。
+        // 现在每档都拿七到八成的时间去淡，收尾拖到整段飞行的末尾；
+        // 而且「延迟 + 渐隐」始终留一成余量 —— 外壳的 animationend 一到就把整张
+        // 摘掉，渐隐要是比外壳还长，后半截就被硬切，等于白加。
         let fd,fdl;
-        if(d===0){ fdl=dl+20; fd=110+Math.random()*40; }
-        else if(d===1){ fdl=dl+55; fd=180+Math.random()*50; }
-        else { fdl=dl+dur*.22; fd=dur*.62; }
+        if(d===0){ fdl=dl+dur*0.10; fd=dur*0.80; }        // 远端：淡得略急，靠消失得快显出远
+        else if(d===1){ fdl=dl+dur*0.14; fd=dur*0.80; }
+        else { fdl=dl+dur*0.18; fd=dur*0.78; }            // 近端：一路拖着最后一丝
         c.style.setProperty('--fd',fd.toFixed(0)+'ms');
         c.style.setProperty('--fdl',fdl.toFixed(0)+'ms');
         c.classList.add('diss');
