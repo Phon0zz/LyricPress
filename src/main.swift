@@ -1359,10 +1359,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     #tear .slip.diss{animation:cardfade var(--fd,300ms) var(--fdl,0ms) linear both;}
     @keyframes cardfade{0%{opacity:1;}100%{opacity:0;}}
-    /* ---- 一句太长时，顶上那几张折起来叠成一摞 ----
-       以前是压扁之后继续往上推，推出窗口就没了；现在折成一条就停住，
-       压着窗口顶端不放，一张压一张，越叠越厚。
-       摞是 fixed 的、不跟 #cards 的 translateY 走：被折的那张本来就顶在
+    /* ---- 一句太长时，顶上那几张叠成一摞 ----
+       以前是压扁之后继续往上推，推出窗口就没了；现在收进摞里就不走了：
+       最早顶出去的那张整张压在垛顶当封面（字还看得见），
+       后面顶出去的折成薄条塞到它底下，一张压一张，越码越厚。
+       摞是 fixed 的、不跟 #cards 的 translateY 走：被收的那张本来就顶在
        窗口上沿了，摞长在它原来的位置上才接得住。
        z 在 #cards(5) 之上——摞是压在最上面那张纸身上的。 */
     #pile{position:fixed;left:0;top:0;width:100%;height:100%;
@@ -1373,17 +1374,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /* 折起来只要一成厚，3px 的硬影会变成一根粗灰杠，看着像块脏东西。
        换成贴着下沿的一道细暗边：一摞纸的厚度就是靠这条边一层层数出来的。 */
     #pile .pk .slip{box-shadow:none;}
-    /* 折起来就看不见字了：字是朝里折进去的，露在外面的这一面是纸背。
+    /* 折条上的字看不见：字朝里折进去了，露在外面的这一面是纸背。
        留着字反而压成一排横纹，像画面坏了；只剩纸色，才是一条条真的纸。
-       斜切/锯齿轮廓（c1、c2）留着——那是这张纸的撕口，压扁了也该在。 */
-    #pile .pk .face{color:transparent !important;text-shadow:none !important;}
-    /* 这道暗边按 sy 反向补高：.pk 被压到只剩一成厚，1px 的线也会跟着被压成
+       斜切/锯齿轮廓（c1、c2）留着——那是这张纸的撕口，压扁了也该在。
+       封面例外：它是整张纸，字要留着；也因为有整张纸的身板，才敢把硬影加回来——
+       一张纸压在整摞纸上，边上没有影就浮起来了。 */
+    #pile .pk:not(.cover) .face{color:transparent !important;text-shadow:none !important;}
+    #pile .pk.cover .slip{box-shadow:3px 4px 0 rgba(0,0,0,.62);}
+    /* 这道暗边按 sy 反向补高：折条被压到只剩一成厚，1px 的线也会跟着被压成
        0.12px。所以写成 calc(1px / --sy)，压多少补多少，落在眼里始终是一条线。
        只留一道很淡的影：白纸上压一点点黑就发灰，太实会变成几根水泥棱。
        一摞纸的厚度是靠这条边＋每层错开的那一两像素数出来的，不是靠加黑。 */
     #pile .pk::after{content:'';position:absolute;left:0;right:0;bottom:0;
       height:calc(1px / var(--sy,1));
-      background:rgba(0,0,0,.26);pointer-events:none;}
+      background:rgba(0,0,0,.2);pointer-events:none;}
     /* ---- 彩蛋：一张纸被火烧掉 ----
        它不走飞行也不走淡出，换一条消亡路径：先被抽出半格停住，然后从下沿往上被裁掉，
        火舌踩着同一条裁切线一起长起来，最后一点火星窜出去。
@@ -2152,7 +2156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 后面没有新句接上，所以撕完得自己把本体清掉。
     // 顺序不能反：tearCards 要量每张纸的 rect 去做视口定位，先清就量不到了。
     function cardDissolve(){
-      if(!slips.length && !pile.length) return;   // 幂等：每帧都会被调到，散完就直接走开
+      if(!slips.length && !pile.length && !pileCover) return;   // 幂等：每帧都会被调到，散完就直接走开
       tearCards(true);                // true = 间奏版：没有新纸遮着窗口右缘，横移收一档
       cardWrap.textContent='';
       slips=[];
@@ -2311,17 +2315,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       let shift=Math.max(0, H-cardAvail);
       const padV=pxVar('--pad')||40;
-      // 什么时候折：这张纸露在外面的那一截，已经不比「顶上那一摞」更厚了。
+      // 什么时候收进摞里：这张纸露在外面的那一截，正好等于「它收进去之后那一摞有多厚」。
       // 折走它，窗口顶上空出来的洞正好被摞填满——折早了会露出一段天窗，
-      // 折晚了窗口顶上那张纸已经被切掉半边，正是长句看着「上面被削了」的由来。
-      // 摞每长一层，这个门槛就跟着抬高一层，所以空隙始终是零。
-      // 一次最多三张：长句后半段可能一次贴上来好几张，但一次全折会叠成一团——
-      // 它们折过去都落在同一小片地方，错开反而像一张张压上去。
+      // 折晚了窗口顶上这张纸已经被切掉半边，正是长句看着「上面被削了」的由来。
+      // 头一张不用减：它整张留下来当封面，洞就是它自己的高度。
+      // 一次最多三张：长句后半段可能一次贴上来好几张，但一次全收会叠成一团——
+      // 它们落在同一小片地方，错开反而像一张张压上去。
       let guard=0;
       while(slips.length>1 && guard++<3){
         const s=slips[0];
         if(s.k<1) break;                    // 还在贴的不动，动了等于把半空中的纸撕掉
-        if(shift<padV+s.h-pileH()) break;   // 还露着比一摞更厚的一截，先不折
+        // 收进去之后这一摞会有多厚：没封面时它自己就是封面，之后每多一条再加一格
+        const after=(pileCover?pileCover.h:s.h)
+                  + (pileCover?(pile.length+1)*PILE_STEP:0);
+        if(shift<padV+s.h-after) break;     // 还露着比一摞更厚的一截，先不收
         pileCard(s);
         slips.shift();
         H-=s.h;
@@ -2330,31 +2337,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       cardWrap.style.transform='translateY('+(-shift).toFixed(1)+'px)';
     }
     /* ---- 窗口顶端那一摞 ----
-       长句一张张把纸顶出窗口，顶出去的那张不是飞走，是折成薄薄一条压在窗口最上沿：
-       新的一张压在最上面，下面的各沉一格（PILE_STEP 就是这一摞的厚度），越叠越厚。
+       长句一张张把纸顶出窗口，顶出去的不飞走，而是码成一小摞：
+         · 最早顶出去的那张当「封面」，整张留着、字也留着——这一句是从这个字起的，
+           它就该一直看得见，不然顶上只剩一叠没有字的纸边，不知道是哪一句。
+         · 后面顶出去的都折成薄条，塞到封面底下，一张压一张，越码越厚。
        不能直接给 .slip 加动画——它的 transform 每帧被入场动画写死，两条动画抢同一个
-       属性，谁后写谁生效；所以照旧克隆到浮层，只是这回不往外推，而是落下就不走了。 */
-    const PILE_MAX=7;          // 最多叠几张
+       属性，谁后写谁生效；所以照旧克隆到浮层，只是这回落下就不走了。 */
+    const PILE_MAX=6;          // 封面底下最多再压几张折条
     const PILE_SLICE=7;        // 折起来之后那一条有多高（px）
     const PILE_STEP=1.9;       // 每多一张，下面那些各沉多少（px）——这一格就是厚度
-    let pile=[];
+    let pile=[], pileCover=null;
     function pileStyle(it){
       // 先 translate 到落点、再 -50% 归到中心，所以缩放和旋转都绕着自己的中心走，
       // 压扁时才是一条横着的纸，不会一头扎到旁边去
       return 'translate('+it.tx.toFixed(1)+'px,'+it.ty.toFixed(1)+'px)'+
-             ' translate(-50%,-50%) rotate('+it.rot.toFixed(2)+'deg) scale(.94,'+it.sy.toFixed(3)+')';
+             ' translate(-50%,-50%) rotate('+it.rot.toFixed(2)+'deg) scale('+
+             (it.sx||1).toFixed(2)+','+it.sy.toFixed(3)+')';
     }
     function layoutPile(anim){
-      // 横向对齐纸列中心：纸是随手贴的、本来就左右歪，折成一摞还歪着会像一堆碎纸
+      // 横向对齐纸列中心：纸是随手贴的、本来就左右歪，码成一摞还歪着会像一堆碎纸
       const cw=cardWrap.getBoundingClientRect();
       const cx=cw.left+cw.width/2;
+      const tr=anim?'transform .40s cubic-bezier(.3,.72,.2,1)':'none';
+      if(pileCover){
+        const c=pileCover;
+        c.tx=cx; c.ty=3+c.h/2;          // 整张顶在窗口上沿，不再压扁
+        c.el.style.transition=tr;
+        c.el.style.transform=pileStyle(c);
+        c.el.style.setProperty('--sy',c.sy.toFixed(3));
+      }
+      // 折条一律排在封面底下：下标 0 紧贴封面，越往后越靠下，整摞是往下长的。
+      const base=3+(pileCover?pileCover.h:0);
       for(let i=0;i<pile.length;i++){
         const it=pile[i];
         it.tx=cx+it.jx;
-        // 新的在最上（y=PILE_SLICE/2），老的依次往下沉；往下长而不是往上，
-        // 是因为窗口顶边上面没有地方了——往上长只会长到窗户外面去。
-        it.ty=1+PILE_SLICE/2+i*PILE_STEP;
-        it.el.style.transition=anim?'transform .40s cubic-bezier(.3,.72,.2,1)':'none';
+        it.ty=base+PILE_SLICE/2+i*PILE_STEP;
+        it.el.style.transition=tr;
         it.el.style.transform=pileStyle(it);
         it.el.style.setProperty('--sy',it.sy.toFixed(3));
         // 不再逐层压暗：白纸稍微一压就成了灰条，倒像在纸上码了几根水泥。
@@ -2362,33 +2380,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 深浅是光打出来的，不是纸自己的颜色。
       }
     }
-    // 这一摞现在有多厚。refitCards 拿它当折叠的门槛：折掉的那张留下的洞，
-    // 正好和摞一样高，才不会有天窗。
-    function pileH(){ return pile.length?PILE_SLICE+(pile.length-1)*PILE_STEP:0; }
-    // 放不下了就把最底下那张淡掉。不封顶的话这一摞会顺着窗口一路长下去，盖住整句。
+    // 这一摞现在有多厚（封面 + 折条）。refitCards 拿它当折叠的门槛：
+    // 折掉的那张留下的洞，正好和摞一样高，才不会有天窗。
+    function pileH(){ return (pileCover?pileCover.h:0)+pile.length*PILE_STEP; }
+    // 放不下了就把压在底下的那张淡掉。不封顶的话这一摞会顺着窗口一路长下去，盖住整句。
     function dropPile(it){
       const el=it.el;
       el.style.transition='transform .30s cubic-bezier(.3,.7,.2,1), opacity .26s linear';
       el.style.transform='translate('+it.tx.toFixed(1)+'px,'+(it.ty+9).toFixed(1)+'px)'+
-        ' translate(-50%,-50%) rotate('+it.rot.toFixed(2)+'deg) scale(.94,'+it.sy.toFixed(3)+')';
+        ' translate(-50%,-50%) rotate('+it.rot.toFixed(2)+'deg) scale('+
+        (it.sx||1).toFixed(2)+','+it.sy.toFixed(3)+')';
       el.style.opacity='0';
       setTimeout(function(){ el.remove(); },340);
     }
     // 换句 / 进间奏：这一摞跟着一起散，不是凭空留在窗口顶上
     function clearPile(instant){
-      if(!pile.length) return;
-      const gone=pile; pile=[];
+      if(!pile.length && !pileCover) return;
+      const gone=pile.slice(); pile=[];
+      if(pileCover) gone.push(pileCover);
+      pileCover=null;
       for(let i=0;i<gone.length;i++){
         const it=gone[i], el=it.el;
         if(instant){ el.remove(); continue; }
         el.style.transition='transform .34s cubic-bezier(.3,.7,.2,1), opacity .30s linear';
         el.style.transform='translate('+it.tx.toFixed(1)+'px,'+(it.ty-6).toFixed(1)+'px)'+
-          ' translate(-50%,-50%) rotate('+it.rot.toFixed(2)+'deg) scale(.94,'+it.sy.toFixed(3)+')';
+          ' translate(-50%,-50%) rotate('+it.rot.toFixed(2)+'deg) scale('+
+          (it.sx||1).toFixed(2)+','+it.sy.toFixed(3)+')';
         el.style.opacity='0';
         setTimeout(function(){ el.remove(); },380);
       }
     }
-    /* 把顶上那张折进摞里：克隆进浮层，本体立刻摘掉。
+    /* 把顶上那张收进摞里：克隆进浮层，本体立刻摘掉。
        尺寸必须量 .face——竖排的 .slip 只有几像素宽（宽度在纸上不在容器上），
        拿它的矩形去折，纸会缩成一根竖线，还会因为缩放中心落在窄盒子里甩到旁边。 */
     function pileCard(s){
@@ -2408,18 +2430,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       c.style.width=w0+'px'; c.style.height=h0+'px';
       c.style.opacity='1'; c.style.transform='none';   // 角度交给外层，内层别再叠一次
       w.appendChild(c);
-      // 角度只留四分之一：一摞纸是一张张压齐的，原封不动带过来会斜得像一摊碎纸；
-      // 但也不能全正，留一点点歪才看得出是一张张码上去的。
-      const it={el:w, tx:r.left+r.width/2, ty:r.top+r.height/2,
-                rot:s.rot*0.25, sy:PILE_SLICE/h0, jx:(Math.random()*4.4-2.2)};
+      const it={el:w, tx:r.left+r.width/2, ty:r.top+r.height/2, h:h0,
+                rot:s.rot, sx:1, sy:1, jx:0};
       // 起手钉在原位：这一帧它和 #cards 里那张正好重合，看不出换了容器
       w.style.setProperty('--sy',it.sy.toFixed(3));
       w.style.transition='none';
       w.style.transform='translate('+it.tx.toFixed(1)+'px,'+it.ty.toFixed(1)+'px)'+
         ' translate(-50%,-50%) rotate('+s.rot.toFixed(2)+'deg) scale(1,1)';
       pileLayer.appendChild(w);
-      pile.unshift(it);                                  // 新的压在最上面
-      while(pile.length>PILE_MAX) dropPile(pile.pop());
+      if(!pileCover){
+        // 第一张：整张留下来当封面。角度不动（它就是原来那张纸，只是停住了），
+        // 字也不抹掉——这一句的起头字得一直看得见，否则顶上只剩一叠没有字的纸边。
+        w.className='pk cover';
+        pileCover=it;
+      }else{
+        // 后面那些折成薄条塞到封面底下。角度只留四分之一：
+        // 一摞纸是一张张码齐的，原封不动带过来会斜得像一摊碎纸；
+        // 但也不能全正，留一点点歪才看得出是一张张压上去的。
+        it.sy=PILE_SLICE/h0;
+        it.sx=0.94;
+        it.rot=s.rot*0.15;
+        it.jx=(Math.random()*2.6-1.3);
+        w.style.setProperty('--sy',it.sy.toFixed(3));
+        pile.unshift(it);                                // 新的紧贴封面
+        while(pile.length>PILE_MAX) dropPile(pile.pop());
+      }
       void w.offsetWidth;   // 先把「原位置」这一帧定下来，否则下一行的过渡起点会被并掉
       layoutPile(true);
       s.el.remove();
