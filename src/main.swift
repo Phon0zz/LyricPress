@@ -1312,20 +1312,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     .slip .face.c1{clip-path:polygon(3% 0,100% 2%,97% 97%,0 100%);}
     .slip .face.c2{clip-path:polygon(0 0,100% 0,96% 11%,100% 23%,95% 35%,100% 48%,
                                     96% 61%,100% 74%,95% 87%,100% 100%,0 100%);}
+    /* 撕走的纸压在纸片列下面（#cards 是 5）：新句是立刻贴上的，
+       旧句要是压在它上面，这两百毫秒里两行字会互相盖，谁都读不成句。
+       藏在后面反而对——旧纸从新纸背后被抽走，只在列的右缘露出来。 */
     #tear{position:fixed;left:0;top:0;width:100%;height:100%;
-      pointer-events:none;z-index:9;}
-    #tear .slip{position:absolute;margin:0;}
-    /* 换句时这一叠纸向右飘散：不是整叠一起飞，是每张各走各的——
-       靠 --ty 的正负把它们朝上下拉开，走得越远分得越开，同时淡出。
-       面板只有一列多宽，右边留给纸的地方不到两个字，所以横向只走三四十像素，
-       剩下的靠淡化收场；不然纸会在窗口边缘被硬切成一条直线。 */
-    #tear .slip.fly{animation:cardtear .44s cubic-bezier(.22,.55,.34,1) both;}
+      pointer-events:none;z-index:4;}
+    /* 撕走这一下拆成两层：外层 .flyw 只管位置、角度、大小，内层克隆的 .slip 只管淡化。
+       两件事各挂一条时间线，才能「有的纸先化、有的纸一路清楚到最后」，
+       挤在一个 keyframes 里就只能同涨同落。 */
+    #tear .flyw{position:absolute;transform-origin:50% 50%;will-change:transform;}
+    #tear .slip{position:absolute;left:0;top:0;margin:0;transform:none;}
+    #tear .flyw.fly{animation:cardtear var(--dur,420ms) var(--dl,0ms) var(--ez,linear) both;}
+    /* 46% 那个停靠点就是「被气流顶起来」：先抬一下再往右甩，不是贴着墙横滑。
+       --ay 是抬升量（负值向上），--sm 是半程的大小，让远近两档在中途就分开。 */
     @keyframes cardtear{
-      0%{transform:translate(0,0) rotate(var(--r0,0deg));opacity:1;}
-      42%{opacity:.52;}
-      100%{transform:translate(var(--tx,36px),var(--ty,0px)) rotate(var(--tr,0deg)) scale(.94);
-         opacity:0;}
+      0%{transform:translate(0,0) rotate(var(--r0,0deg)) scale(1);}
+      46%{transform:translate(calc(var(--tx,36px)*.4),var(--ay,0px))
+            rotate(var(--rm,0deg)) scale(var(--sm,.98));}
+      100%{transform:translate(var(--tx,36px),var(--ty,0px))
+            rotate(var(--tr,0deg)) scale(var(--sc,.94));}
     }
+    #tear .slip.diss{animation:cardfade var(--fd,300ms) var(--fdl,0ms) linear both;}
+    @keyframes cardfade{0%{opacity:1;}100%{opacity:0;}}
     /* 间奏与纯音乐：P5 那套黑红同心圆环阵。纸片、小刀、频谱棍都不参与这套。
        环上的缺口（stroke-dasharray）就是刻度：整圈是正圆的，没有缺口转起来看不出在动。 */
     #pin{position:absolute;top:calc(var(--pad,40px) + var(--fs,22px)*.62);
@@ -2157,27 +2165,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
     }
     // 换句：这一叠纸被撕走。本体立刻收掉，纸在浮层里各自飞散。
+    // 每张纸抽一整套自己的参数：什么时候起跑、走多久、走哪条曲线、
+    // 离墙多远（景深三档）、中途抬多高、什么时候化掉。
+    // 景深用固定配额轮着分、快慢两组都必须有——纯随机又会糊回一团噪点。
+    const TEAR_DEPTH=[1,2,0,2,0,1,2,1,0,2,1,0];
+    const TEAR_EASE=['cubic-bezier(.10,.84,.20,1)','cubic-bezier(.50,.04,.82,.28)'];
     function tearCards(){
-      const n=slips.length, mid=(n-1)/2;
-      for(let i=0;i<n;i++){
-        const s=slips[i];
-        if(s.k<=0.15) continue;
+      const live=[];
+      for(let i=0;i<slips.length;i++) if(slips[i].k>0.15) live.push(i);
+      const n=live.length; if(!n) return;
+      const mid=(n-1)/2;
+      const fromMid=Math.random()<.6;      // 多数从中缝两头断，偶尔从最上面往下传
+      const phase=Math.random()*TEAR_DEPTH.length|0;
+      for(let j=0;j<n;j++){
+        const i=live[j], s=slips[i];
         const r=s.el.getBoundingClientRect();
         if(r.width<2||r.height<2) continue;
+        const d=TEAR_DEPTH[(i+phase)%TEAR_DEPTH.length];   // 0 远 1 中 2 近
+        // 新句是立刻贴上的，纸得赶紧让开：大半先快后慢地抽走，
+        // 少数留下来「被风卷」——先原地飘一点再猛地被带走，乱就乱在这几张身上。
+        const out=Math.random()<.65;
+        let tx,sc,ay,mag,sm;
+        if(d===0){ tx=16+Math.random()*8; sc=.83+Math.random()*.05;
+                   ay=-(2+Math.random()*3); mag=3+Math.random()*4; sm=.94; }
+        else if(d===1){ tx=28+Math.random()*10; sc=.92+Math.random()*.04;
+                   ay=-(4+Math.random()*4); mag=6+Math.random()*6; sm=.97; }
+        else { tx=42+Math.random()*10; sc=1+Math.random()*.06;
+                   ay=-(7+Math.random()*5); mag=9+Math.random()*9; sm=1.01; }
+        const dur=out?240+Math.random()*90:380+Math.random()*90;
+        const span=fromMid?Math.abs(j-mid)/Math.max(1,mid):j/Math.max(1,n-1);
+        const dl=span*85+Math.random()*14;
+        const sign=Math.random()<.5?-1:1;
+        const r0=s.rot;
+        const w=document.createElement('div');
+        w.className='flyw fly';
+        w.style.left=r.left+'px'; w.style.top=r.top+'px';
+        w.style.width=r.width+'px'; w.style.height=r.height+'px';
+        w.style.setProperty('--dur',dur.toFixed(0)+'ms');
+        w.style.setProperty('--dl',dl.toFixed(0)+'ms');
+        w.style.setProperty('--ez',out?TEAR_EASE[0]:TEAR_EASE[1]);
+        w.style.setProperty('--tx',tx.toFixed(0)+'px');
+        w.style.setProperty('--ty',((j-mid)*8+(Math.random()*12-6)).toFixed(0)+'px');
+        w.style.setProperty('--ay',ay.toFixed(0)+'px');
+        w.style.setProperty('--r0',r0.toFixed(1)+'deg');
+        w.style.setProperty('--rm',(r0+mag*sign*.45).toFixed(1)+'deg');
+        w.style.setProperty('--tr',(r0+mag*sign).toFixed(1)+'deg');
+        w.style.setProperty('--sc',sc.toFixed(3));
+        w.style.setProperty('--sm',sm.toFixed(3));
         const c=s.el.cloneNode(true);
-        c.style.position='absolute';
-        c.style.left=r.left+'px'; c.style.top=r.top+'px';
+        c.style.left='0'; c.style.top='0';
         c.style.width=r.width+'px'; c.style.height=r.height+'px';
         c.style.margin='0'; c.style.opacity='1';
-        c.style.transform='rotate('+s.rot.toFixed(1)+'deg)';
-        c.style.setProperty('--r0',s.rot.toFixed(1)+'deg');
-        // 向右飘：上面几张往上散、下面几张往下散，中间那几张基本平着走
-        c.style.setProperty('--tx',(26+Math.random()*20).toFixed(0)+'px');
-        c.style.setProperty('--ty',((i-mid)*13+(Math.random()*20-10)).toFixed(0)+'px');
-        c.style.setProperty('--tr',(s.rot+(Math.random()*12-6)).toFixed(1)+'deg');
-        c.classList.add('fly');
-        c.addEventListener('animationend',function(){ c.remove(); });
-        tearLayer.appendChild(c);
+        c.style.transform='none';            // 角度归外层管，内层别叠一次
+        // 远端化得急（走一点就没了），近端拖着最后一丝
+        let fd,fdl;
+        if(d===0){ fdl=dl+20; fd=110+Math.random()*40; }
+        else if(d===1){ fdl=dl+55; fd=180+Math.random()*50; }
+        else { fdl=dl+dur*.22; fd=dur*.62; }
+        c.style.setProperty('--fd',fd.toFixed(0)+'ms');
+        c.style.setProperty('--fdl',fdl.toFixed(0)+'ms');
+        c.classList.add('diss');
+        w.appendChild(c);
+        // 内层的褪色也会往上冒 animationend，别让它把还在飞的纸提前摘掉
+        w.addEventListener('animationend',function(e){ if(e.target===w) w.remove(); });
+        tearLayer.appendChild(w);
       }
       // 连着切句时别让浮层堆成山
       while(tearLayer.children.length>30) tearLayer.firstChild.remove();
