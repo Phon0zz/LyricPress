@@ -1497,91 +1497,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #pile .pk::after{content:'';position:absolute;left:0;right:0;bottom:0;
       height:calc(1px / var(--sy,1));
       background:rgba(0,0,0,.3);pointer-events:none;}
-    /* ---- 彩蛋：一张纸被火烧掉 ----
-       它不走飞行也不走淡出，换一条消亡路径：先被抽出半格停住，然后从下沿往上被裁掉，
-       火舌踩着同一条裁切线一起长起来，最后一点火星窜出去。
-       P5 的火不是橙黄写实火，是赛璐珞剪影：黑做主体，边上只露一线血红。 */
-    #tear .burn{position:absolute;pointer-events:none;}
-    #tear .bout{position:absolute;inset:0;
-      animation:burnout .58s cubic-bezier(.22,.62,.3,1) both;}
-    @keyframes burnout{
-      0%{transform:translate(0,0) rotate(0deg);opacity:1;}
-      14%{transform:translate(6px,-5px) rotate(-1.4deg);}   /* 被抽出来那一下 */
-      72%{transform:translate(9px,-8px) rotate(-2deg);opacity:1;}
-      100%{transform:translate(11px,-10px) rotate(-2.6deg);opacity:0;}
-    }
-    /* 纸从下沿被吃掉，用「底边往上收 + overflow 裁掉」来做的。
-       mask 和 clip-path 都试过：在这个浮层里 computed 值一直在动，画面却不跟着变，
-       只有真实的盒子尺寸变化是可靠的。裁切线就是 .bsheet 的底边。 */
-    #tear .bsheet{position:absolute;left:0;right:0;top:0;bottom:0;overflow:hidden;z-index:1;
-      animation:burncut .40s linear .08s both;}
-    @keyframes burncut{0%{bottom:0%;}100%{bottom:100%;}}
-    /* 火焰用 SVG，不用 clip-path：剪影要的是「黑体 + 一圈红边」，
-       而等比缩放只能做出一圈外轮廓的红，每个火尖都没有边。
-       path 有 stroke，天然就是勾边的剪影。 */
-    #tear .bflame{position:absolute;left:-14%;right:-14%;bottom:0;height:200%;z-index:2;
-      transform-origin:50% 100%;pointer-events:none;
-      animation:flameup .40s linear .08s both, flameoff .12s linear .46s both;}
-    @keyframes flameup{0%{transform:scaleY(.02);}100%{transform:scaleY(1);}}
-    @keyframes flameoff{0%{opacity:1;}100%{opacity:0;}}
-    #tear .bflame svg{display:block;width:100%;height:100%;overflow:visible;
-      filter:drop-shadow(0 0 4px rgba(226,40,22,.6));}
-    #tear .bemb{position:absolute;width:2px;height:2px;border-radius:50%;
-      background:#E8401F;box-shadow:0 0 4px rgba(232,64,31,.95);
-      animation:emberfly .46s ease-out both;}
-    @keyframes emberfly{
-      0%{transform:translate(0,0) scale(1);opacity:0;}
-      12%{opacity:1;}
-      100%{transform:translate(var(--ex,4px),var(--ey,-40px)) scale(.3);opacity:0;}
-    }
-    /* 间奏与纯音乐：P5 那套黑红同心圆环阵。纸片、小刀、频谱棍都不参与这套。
-       环上的缺口（stroke-dasharray）就是刻度：整圈是正圆的，没有缺口转起来看不出在动。 */
-    #pin{position:absolute;top:calc(var(--pad,40px) + var(--fs,22px)*.62);
-      left:50%;transform:translateX(-50%);
-      width:min(calc(var(--fs,22px)*3.5), calc(100vw - 10px));
-      display:none;pointer-events:none;z-index:6;}
-    body[data-layout="card"] #pin.on{display:block;}
-    /* 进场只动位置与大小，不动透明度：动画没跑起来（减弱动态、窗口被遮挡）的时候
-       它也必须看得见——看不见等于这个状态不存在。 */
-    #pin .pw{position:relative;display:flex;flex-direction:column;align-items:center;
-      gap:calc(var(--fs,22px)*.46);opacity:1;}
-    #pin.landed .pw{animation:pinland 380ms cubic-bezier(.16,.92,.2,1) both;}
-    @keyframes pinland{
-      0%{transform:translateY(-14px) scale(1.22);}
-      56%{transform:translateY(1px) scale(.97);}
-      100%{transform:translateY(0) scale(1);}
-    }
-    #pin .ring{position:relative;width:100%;aspect-ratio:1/1;}
-    /* 间奏没有文字配重，光一个环摆在顶上会显小，放大一点才站得住。
-       两个 min() 是同一件事：字号调到 30pt 时按比例算出来的直径已经超过面板宽，
-       得让窗口宽度兜底，否则环会被窗口边缘切成一条直线。 */
-    #pin.blank .ring{width:min(116%, calc(100vw - 10px));}
-    /* 三层分开转，就必须是三个元素：WebKit 里给 <g> 加 CSS animation transform 不生效
-       （实测 computed transform 一直是单位矩阵），只有普通元素才动得起来。 */
-    #pin .lay{position:absolute;inset:0;width:100%;height:100%;overflow:visible;
-      filter:drop-shadow(2px 3px 0 rgba(0,0,0,.45));}
-    #pin .l1{animation:ringcw 22s linear infinite;}
-    #pin .l2{animation:ringccw 15s linear infinite;}
-    @keyframes ringcw{to{transform:rotate(360deg);}}
-    @keyframes ringccw{to{transform:rotate(-360deg);}}
-    #pin .txt{display:flex;flex-direction:row;align-items:flex-start;
-      justify-content:center;gap:calc(var(--fs,22px)*.24);}
-    /* 没有纸托底，字得自己带底：红条白字是 P5 的看家配色，
-       深浅壁纸上都读得出，也不会像描边那样在浅底上糊成一圈空轮廓。 */
-    #pin .pt{writing-mode:vertical-rl;text-orientation:mixed;white-space:nowrap;
-      font-family:"Heiti SC","PingFang SC",sans-serif;font-weight:600;
-      font-size:calc(var(--fs,22px)*.56);line-height:1.06;letter-spacing:.06em;
-      color:#FAF7F0;background:#C1121F;padding:.34em .16em .30em;
-      box-shadow:.14em .18em 0 rgba(0,0,0,.55);}
-    /* 歌手也垫一条窄黑条：任意壁纸上「红块 + 黑块」这套层级都读得出来，
-       而悬空的小红字在浅色壁纸上对比不够，在深色壁纸上又跟背景咬在一起。 */
-    #pin .ps{writing-mode:vertical-rl;text-orientation:mixed;white-space:nowrap;
-      font-family:"Songti SC","STSong",serif;
-      font-size:calc(var(--fs,22px)*.38);line-height:1.16;letter-spacing:.14em;
-      color:#FAF7F0;background:#0B0B0B;padding:.34em .18em .30em;
-      box-shadow:.16em .20em 0 rgba(0,0,0,.45);}
-    /* 间奏时没有歌名可写，环自己转就够了 */
-    #pin.blank .txt{display:none;}
     </style></head><body data-kind="idle">
     <div id="wrap">
       <div id="strip">
@@ -1598,33 +1513,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       <div id="cards"></div>
       <div id="pile"></div>
       <div id="tear"></div>
-      <div id="pin">
-        <div class="pw">
-          <div class="ring">
-            <!-- 节奏是「细红环 / 粗黑环 / 细白线 / 细红环 / 靶心」：
-                 三层一样粗就成了靶盘，粗细交替才有 P5 那种印刷品味。
-                 黑环不描白边——它比壁纸更深，深浅底上都分得出来。 -->
-            <svg class="lay l1" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="60" cy="60" r="53" fill="none" stroke="#C1121F" stroke-width="7.5"
-                      stroke-dasharray="24 3.75"/>
-            </svg>
-            <svg class="lay l2" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="60" cy="60" r="40" fill="none" stroke="#12100F" stroke-width="11"
-                      stroke-dasharray="18 2.94"/>
-            </svg>
-            <svg class="lay l3" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="60" cy="60" r="33" fill="none" stroke="#FAF7F0" stroke-width="1.5" opacity=".62"/>
-              <circle cx="60" cy="60" r="26" fill="none" stroke="#C1121F" stroke-width="5"/>
-              <circle cx="60" cy="60" r="15" fill="#12100F" stroke="#FAF7F0" stroke-width="1.6"/>
-              <rect x="56.5" y="56.5" width="7" height="7" fill="#C1121F"/>
-            </svg>
-          </div>
-          <div class="txt">
-            <div class="pt" id="pinTitle"></div>
-            <div class="ps" id="pinSub"></div>
-          </div>
-        </div>
-      </div>
     </div>
     <script>window.__err=[];window.onerror=function(m,src,l,c){window.__err.push(m+' @'+l+':'+c);};</script>
     <script>
@@ -1728,8 +1616,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // 纯音乐状态不会重进 render，切回逐词浮现时得自己把谱子重新立起来
       if(kind==='title' && n==='reveal') specBar.begin();
       // 离开预告信时把纸片和那刀一起收干净；切进来时若正在放纯音乐，得自己把纸片钉上
-      if(n!=='card'){ cardClear(); syncPin('off'); }
-      else if(kind==='title' && lastState) syncPin('title', lastState.cur||'', lastState.next||'');
+      if(n!=='card') cardClear();
       if(changed && kind==='lyrics' && lastState){
         lastIdx=-100;
         render(lastState);
@@ -2238,14 +2125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     const cardWrap=document.getElementById('cards');
     const pileLayer=document.getElementById('pile');
     const tearLayer=document.getElementById('tear');
-    const pinEl=document.getElementById('pin');
-    const pinTitle=document.getElementById('pinTitle');
-    const pinSub=document.getElementById('pinSub');
-    let slips=[], cardAvail=0, pinMode='', pinTxt='';
+    let slips=[], cardAvail=0;
     let stampOn=false, stampDone=false;      // 这一句要不要盖印、盖过了没有
-    // 间奏的同心圆环阵先关掉（绪 2026-11-23：那个不满意，以后再说）。
-    // 代码与样式都留着，把这里改成 true 就原样回来。
-    const PIN_ENABLED=false;
 
     // 纸片长什么样必须由种子定死：每帧重抽的话整面墙会像噪点一样抖。
     function h32(a,b){
@@ -2608,78 +2489,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       d.classList.add('stamp-in');
     }
     // calm = 间奏/纯音乐用：那时没有新纸挡在前面，右边只剩 --pad 那么宽的空档，
-    // 照换句的量走会在窗口右缘被切成一条直线，所以横移按 0.55 收一档，靠抬高与褪色收场。
-    // 彩蛋：一张纸被火烧掉（原本该飞走的那个位置，改成烧没）。
-    // 先关掉：实机上火焰没有吃掉纸、火留在原地，等这版重做再开。
-    // 代码、fire 的 CSS、burnSlip 全都留着，ENABLED 改回 true 即恢复；
-    // 概率仍是观察用的三成，定为常态时再压到 0.02~0.03。
-    const BURN_ENABLED=false;
-    const BURN_P=0.30;
-    function burnSlip(s, r){
-      // 竖排下 .slip 本身只有十几像素宽（纸的宽度在 .face 上），
-      // 裁切和火焰都得按 .face 的真实范围来，否则只裁到中间一条，两边还在
-      const src=s.el.querySelector('.face');
-      if(src){ const f=src.getBoundingClientRect();
-        r={left:f.left, top:f.top, width:f.width, height:f.height}; }
-      const d=document.createElement('div');
-      d.className='burn';
-      d.style.left=r.left+'px'; d.style.top=r.top+'px';
-      d.style.width=r.width+'px'; d.style.height=r.height+'px';
-      const out=document.createElement('div'); out.className='bout';
-      const sh=document.createElement('div'); sh.className='bsheet';
-      const c=s.el.cloneNode(true);
-      const cs=c.querySelector('.stamp');
-      if(cs) cs.classList.remove('stamp-in');     // 别在浮层里重播盖印那一下
-      c.style.position='absolute'; c.style.left='0'; c.style.top='0';
-      c.style.width=r.width+'px'; c.style.height=r.height+'px';
-      c.style.margin='0'; c.style.transform='none';
-      c.style.opacity='1';
-      const cf=c.querySelector('.face');
-      if(cf){ cf.style.boxSizing='border-box';
-        cf.style.width=r.width+'px'; cf.style.height=r.height+'px'; }
-      sh.appendChild(c);
-      const fl=document.createElement('div'); fl.className='bflame';
-      // 底面连成一片，几根火舌窜得特别高：等高锯齿只会像山脉
-      // 红边和黑体是两条 path：描边那条不闭合，底边就不会画出一根红线；
-      // 黑色那条闭合着填，正好盖住描边的内侧，只留外半边当火边。
-      // 底面故意做成起伏的，不是一条平底。
-      const FD='M0 100 L0 86 L5 90 L9 62 L14 92 L18 89 L23 40 L28 91 '
-        +'L33 87 L38 74 L42 90 L46 88 L51 22 L57 89 L62 86 L67 68 L71 89 '
-        +'L76 87 L80 44 L85 88 L90 86 L95 76 L98 88 L100 100';
-      fl.innerHTML='<svg viewBox="0 0 100 100" preserveAspectRatio="none">'
-        +'<path d="'+FD+'" fill="none" stroke="#E02414" stroke-width="3.2" stroke-linejoin="round"/>'
-        +'<path d="'+FD+' Z" fill="#0A0A0C"/></svg>';
-      out.appendChild(sh); out.appendChild(fl);
-      // 火星只从烧蚀线附近窜，不铺满整张纸，否则像撒了亮片
-      for(let i=0;i<9;i++){
-        const e=document.createElement('i');
-        e.className='bemb';
-        e.style.left=(8+Math.random()*84).toFixed(0)+'%';
-        e.style.bottom=(Math.random()*10).toFixed(0)+'%';
-        e.style.setProperty('--ex',((Math.random()*2-1)*14).toFixed(0)+'px');
-        e.style.setProperty('--ey',(-(12+Math.random()*26)).toFixed(0)+'px');
-        e.style.animationDelay=(0.10+Math.random()*0.26).toFixed(2)+'s';
-        const sz=(1+Math.random()*1.1).toFixed(1);
-        e.style.width=sz+'px'; e.style.height=sz+'px';
-        out.appendChild(e);
-      }
-      d.appendChild(out);
-      d.addEventListener('animationend',function(e){ if(e.target===out) d.remove(); });
-      tearLayer.appendChild(d);
-    }
+    // 照换句的量走会在窗口右缘被切成一条直线，所以横移收到 0.85 一档，靠抬高与褪色收场。
     function tearCards(calm){
       const live=[];
       for(let i=0;i<slips.length;i++) if(slips[i].k>0.15) live.push(i);
       const n=live.length; if(!n) return;
-      // 金箔字和盖了印的纸不参与烧：一张纸上叠两种彩蛋会互相抢，谁都不像真的
-      const cand=[];
-      for(const i of live){
-        const el=slips[i].el;
-        if(el.classList.contains('gk')||el.classList.contains('gw')||el.querySelector('.stamp')) continue;
-        cand.push(i);
-      }
-      let burnIdx=-1;
-      if(BURN_ENABLED && cand.length && n>=4 && Math.random()<BURN_P) burnIdx=cand[Math.random()*cand.length|0];
       const mid=(n-1)/2;
       const cx=calm?0.85:1;
       const fromMid=Math.random()<.6;      // 多数从中缝两头断，偶尔从最上面往下传
@@ -2688,7 +2502,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         const i=live[j], s=slips[i];
         const r=s.el.getBoundingClientRect();
         if(r.width<2||r.height<2) continue;
-        if(i===burnIdx){ burnSlip(s, r); continue; }   // 这一张不飞，原地烧掉
         const d=TEAR_DEPTH[(i+phase)%TEAR_DEPTH.length];   // 0 远 1 中 2 近
         // 新句是立刻贴上的，纸得赶紧让开：大半先快后慢地抽走，
         // 少数留下来「被风卷」——先原地飘一点再猛地被带走，乱就乱在这几张身上。
@@ -2753,23 +2566,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // 连着切句时别让浮层堆成山
       while(tearLayer.children.length>30) tearLayer.firstChild.remove();
     }
-    function syncPin(mode,title,sub){
-      if(!pinEl) return;
-      if(!PIN_ENABLED) mode='off';      // 关掉时一律收成 off，调用点不用逐个改
-      const t=title||'', s=sub||'';
-      if(mode===pinMode && (mode!=='title' || t===pinTxt)) return;
-      pinMode=mode;
-      if(mode==='off'){
-        pinEl.classList.remove('on','landed','blank');
-        return;
-      }
-      pinTxt=t; pinTitle.textContent=t; pinSub.textContent=s;
-      pinEl.classList.toggle('blank', mode==='blank');
-      pinEl.classList.add('on');
-      pinEl.classList.remove('landed');
-      void pinEl.offsetHeight;      // 重新起一次「钉上去」的动画
-      pinEl.classList.add('landed');
-    }
 
     function hideDots(){
       interlude=false;
@@ -2792,7 +2588,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       if(!on){
         for(const d of dotEls) d.classList.remove('on');
         if(restBar.isOn()) restBar.end();     // exit() 已经在退场的不再打断它
-        if(layoutMode==='card') syncPin('off');
         return;
       }
       const prog=Math.max(0,Math.min(1,(p-t1)/Math.max(0.1,span)));
@@ -2802,7 +2597,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if(!restBar.isOn()) restBar.begin(p);
         restBar.tick(p);      // 只靠真实播放位置推进，暂停就冻住
       } else restBar.end();
-      if(layoutMode==='card') syncPin('blank');   // 间奏：没有词，只剩那圈靶环在转
     }
 
     // ---- 换句：整条带子右移一格，最右那列滑出窗口并淡掉 ----
@@ -3044,7 +2838,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       w3.classList.remove('in');
       w3.style.opacity='0';
       hideDots();
-      syncPin('off');
       tearCards();
       stage.style.transition='none';
       stage.style.opacity='1';
@@ -3066,11 +2859,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if(changed){ clearGhost(); finishGlow(); restBar.end(); }
         // 没有歌词的纯音乐：逐词浮现这套里换成文字棍频谱；其余状态、以及逐字点亮那套，一律收掉
         if(k==='title' && layoutMode==='reveal') specBar.begin(); else specBar.exit();
-        if(layoutMode==='card'){
-          if(changed){ cardClear(); }
-          // 纯音乐：靶环 + 红条歌名 + 黑条歌手；没有歌名就只剩靶环
-          if(k==='title') syncPin('title', s.cur||'', s.next||''); else syncPin('off');
-        }
+        if(layoutMode==='card' && changed) cardClear();
         setText(w2, s.next); setText(w3, '');
         stage.style.transform='translateY(0)';
         w1.classList.remove('fade'); w2.classList.remove('fade'); w3.classList.remove('fade');
@@ -3079,7 +2868,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       kind='lyrics'; document.body.dataset.kind='lyrics';
       specBar.exit();      // 歌词一起来，纯音乐那列棍整列炸掉
-      if(layoutMode==='card') syncPin('off');   // 间奏的纸片等 updateRest 那边再立起来
 
       t0=s.t0||0; t1=s.t1||t0+6; nextT0=s.nextT0||t1+1;
       const idx=(typeof s.idx==='number')?s.idx:-1;
