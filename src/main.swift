@@ -1,3 +1,36 @@
+/* ============================================================================
+   词卷 —— 贴在桌面上的同步歌词
+   ----------------------------------------------------------------------------
+   它做什么：读 Apple Music 正在播的那首歌，找歌词，在一扇点不到、也不抢焦点的
+   窄窗里跟着唱。窗口是 NSPanel（非激活、点击穿透），内容全部是 WKWebView 里的
+   一段 HTML + CSS + JS。
+
+   一首歌是怎么走完的：
+     sample()   每 0.4 秒问一次 Music 的歌名/歌手/时长/进度（AppleScript）
+     estimatedPosition  0.12 秒一帧，用「上次采样 + 已过时间」插值，暂停即冻住
+     tick()     每帧把位置推给网页（setClock），网页自己决定画到哪
+     fetchLyrics 先 lrclib，再网易云，最后翻 Apple Music 的本地 TTML 缓存
+     parseLRC / AppleLyrics / NeteaseYRC  三种来源归一成 [LyricLine]，都带逐字时间
+
+   四套版式（网页里叫 layoutMode，菜单里是「排版」）：
+     scan    滚动：三列竖排，整条带子横移换句，逐字点亮
+     reveal  逐词浮现：一行一句，词一个个浮上来
+     card    预告信：一个字剪成一张纸片贴上去，长句顶上会叠出一小摞
+     纯音乐 / 间奏：scan 与 reveal 有棍列，card 是空屏
+
+   改哪里看哪里：
+     样式 → 本文件 HTML 字符串开头「样式目录」
+     脚本 → 同一段开头「脚本目录」（十一节，逐节标了横幅）
+     歌词源 → parseLRC / AppleLyrics.swift / NeteaseYRC.swift
+     桌面窗口行为 → 「窗口」「位置」两节
+     两个彩蛋（金箔字、信封印）→ 脚本第六节，概率写在 GOLD_P / STAMP_P
+
+   分发给别人时注意：本机构建是 ad-hoc 签名（codesign --sign -），
+   拷到别的机器上第一次打开会被 Gatekeeper 拦，需要右键「打开」一次，
+   或先跑 xattr -dr com.apple.quarantine /Applications/词卷.app。
+   第一次运行时系统会问「词卷 想要控制 Music」，必须点允许，否则读不到播放状态。
+   ============================================================================ */
+
 import Cocoa
 import WebKit
 
@@ -1235,6 +1268,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let html = """
     <!doctype html><html><head><meta charset="utf-8"><style>
+    /* ==========================================================================
+       样式目录
+         一 骨架         #wrap / #strip / 三列 / 逐字点亮（.col.lit .w）
+         二 间奏与纯音乐 .dots 三点、#spec 与 #restcol 棍列
+         三 逐词浮现     reveal 那一套，与三列完全独立
+         四 切句退场     浮层容器 .flyw、碎片 .shard
+         五 预告信       纸片、撕口、彩蛋（金箔 / 信印）、顶端纸摞
+       颜色全部走 CSS 变量（--c1 / --c2 / --glow / --sh…），由脚本里的 setTheme 写入，
+       所以换配色只改那边的表，不用动样式表。
+       ========================================================================== */
     html,body{margin:0;padding:0;background:transparent;overflow:hidden;}
     *{-webkit-user-select:none;user-select:none;cursor:default;}
     #wrap{position:relative;height:100vh;padding:var(--pad,40px);box-sizing:border-box;overflow:hidden;}
@@ -1519,6 +1562,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     </div>
     <script>window.__err=[];window.onerror=function(m,src,l,c){window.__err.push(m+' @'+l+':'+c);};</script>
     <script>
+    /* ==========================================================================
+       脚本目录
+         一 主题与配色   paint / setTheme / setHalo / setFont / setColumns
+         二 时钟与位置   setClock / nowPos —— Swift 每 0.12 秒推一次位置
+         三 切词与分列   tokenize / layoutChars / buildLine / endOf*
+         四 三套绘制     paintAt 总入口 → paintReveal（逐词）/ paintScroll（滚动）
+         五 棍列         makeBarCol / burstBar —— 纯音乐的频谱、间奏的占位
+         六 预告信纸片   buildCards / paintCard / refitCards ＋ 两个彩蛋
+         七 顶端纸摞     pileCard / layoutPile / dropPile / clearPile
+         八 撕走         tearCards —— 换句与间奏共用同一套
+         九 换句与间奏   applySlots / slideTo / updateRest / cardSwap
+         十 碎掉退场     shard* / smash* —— 另外两套切句时用的碎片
+        十一 对外接口    render / setLayout / setText / setEnergy / dbgProbe
+
+       三套排版各自完整，彼此只共享「切词」与「时钟」两件事。
+       动其中一套之前先跑一遍 scan 与 reveal 的九拍指纹，确认另外两套 0 差异。
+       ========================================================================== */
     const themes={
       ink:{c1:'rgba(255,255,255,.97)',c2:'rgba(255,255,255,.42)',g:'rgba(255,255,255,.50)',
            s:'#ffffff',hl:'rgba(255,255,255,.86)'},
@@ -1578,6 +1638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     const w1=document.getElementById('w1'), w2=document.getElementById('w2'), w3=document.getElementById('w3');
     const dots=document.getElementById('dots');
     const dotEls=dots?Array.from(dots.children):[];
+    /* ==================== 一、主题与配色 ==================== */
     let curTheme='ink', curHalo='ink';
     function paint(){
       const t=themes[curTheme]||themes.ink;
@@ -1635,6 +1696,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 暂停时必须彻底冻结：否则页面还在往前跑，每 0.12 秒又被拉回同步值，
     // 热字的字内进度就在「满—回零」之间来回冲刷，看着就是一闪一闪。
     // 播放中也不无脑硬对齐：偏差小于 0.25 秒只软纠偏，避免每拍一次可见回跳。
+    /* ==================== 二、时钟与位置 ==================== */
     let syncPos=0, syncAt=performance.now(), paused=false;
     function setClock(p, playing){
       if(playing===false){
@@ -1655,6 +1717,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     function nowPos(){ return paused ? syncPos : syncPos + (performance.now()-syncAt)/1000; }
 
+    /* ==================== 三、切词、分列、建行 ==================== */
     let starts=[], toks=[], tops=[], heights=[], charsArr=[], kind='idle', t0=0, t1=0, nextT0=0;
     let totalH=0, overflow=0, hotIdx=-1, interlude=false;
     let leadAt=[];
@@ -1783,6 +1846,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // 逐单元点亮：唱过的钉死为亮，正在唱的那个做字内上下渐变
+    /* ==================== 四、三套绘制的入口 ==================== */
     function paintAt(p){
       if(!toks.length) return;
       if(layoutMode==='card'){ paintCard(p); return; }
@@ -1933,6 +1997,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 每根棍 = 一颗「━」(U+2501，满 em 宽、首尾相接无缝) 装进窄盒子裁短，
     // 所以最长一个字宽，精度 1/8 字。制表符里的「半格线」U+257A/U+2576 在宋体里
     // 被画成实心方块，接在棍头上是个疙瘩，不能用。
+    /* ==================== 五、棍列：纯音乐频谱 / 间奏占位 ==================== */
     const BAR_SEATS=12, BAR_STEP=0.46, BAR_SLIDE=0.30, BAR_DASH='━';
 
     // 能量的来源。'rand' 是生成的拍子（默认，不需要任何授权）；
@@ -2105,6 +2170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 不读 --c1 那套透明度衰减——这套是平涂印刷品，重色块不重光。
     // 时间轴上「提前一个词」：某张纸的贴出时刻 = 前一个词开口的时刻（leadAt 已算好），
     // 所以画面上永远比声音多一个词，纸先到、字后唱到。
+    /* ==================== 六、预告信：纸片本身与两个彩蛋 ==================== */
     const CARD_ENTRY=0.12;      // 贴上去用多久（秒）
     // 剪下来的字来自不同的地方：报纸正文、标题、手写便条、公文、碑帖……
     // n 是权重，池子里重复几份。宋体、黑体留得多，花体只偶尔出现——
@@ -2136,6 +2202,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let h=(Math.imul(a|0,73856093)^Math.imul(b|0,19349663))>>>0;
       h=Math.imul(h^(h>>>15),2246822519)>>>0;
       return (h^(h>>>13))>>>0;
+    }
+    /* 把一张纸克隆到浮层。撕走、折进摞里都要用，所以只管「复制干净」这一件事：
+       外层容器已经定好位置和角度，内层再叠一次就会歪两倍；宽度也要显式给，
+       竖排的 .slip 自己只有几像素宽。盖印那一下的动画类必须摘掉，
+       否则在新容器里重播一次，成了重影。 */
+    function cloneSlip(s, w, h){
+      const c=s.el.cloneNode(true);
+      const st=c.querySelector('.stamp');
+      if(st) st.classList.remove('stamp-in');
+      c.style.left='0'; c.style.top='0'; c.style.margin='0';
+      c.style.width=w+'px'; c.style.height=h+'px';
+      c.style.opacity='1'; c.style.transform='none';
+      return c;
     }
     function cardClear(){
       cardWrap.textContent='';
@@ -2329,6 +2408,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       cardWrap.style.transform='translateY('+(-shift).toFixed(1)+'px)';
     }
+    /* ==================== 七、顶端纸摞：一张压一张 ==================== */
     /* ---- 窗口顶端那一摞 ----
        长句一张张把纸顶出窗口，顶出去的不飞走，而是码成一小摞：
          · 最早顶出去的那张当「封面」，整张留着、字也留着——这一句是从这个字起的，
@@ -2340,10 +2420,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     const PILE_SLICE=5;        // 折起来之后那一条有多高（px）
     const PILE_STEP=1.6;       // 每多一张，下面那些各沉多少（px）——这一格就是厚度
     let pile=[], pileCover=null;
-    function pileStyle(it){
-      // 先 translate 到落点、再 -50% 归到中心，所以缩放和旋转都绕着自己的中心走，
-      // 压扁时才是一条横着的纸，不会一头扎到旁边去
-      return 'translate('+it.tx.toFixed(1)+'px,'+it.ty.toFixed(1)+'px)'+
+    // 一摞纸共用那一条 transform。先 translate 到落点、再 -50% 归到中心，
+    // 缩放和旋转才绕着自己的中心走，压扁时是一条横着的纸，不会一头扎到旁边去。
+    // dy 是散场时额外加的量：淡出往下沉、散掉往上浮，默认 0。
+    function pileStyle(it, dy){
+      const ty=it.ty+(dy||0);
+      return 'translate('+it.tx.toFixed(1)+'px,'+ty.toFixed(1)+'px)'+
              ' translate(-50%,-50%) rotate('+it.rot.toFixed(2)+'deg) scale('+
              (it.sx||1).toFixed(2)+','+it.sy.toFixed(3)+')';
     }
@@ -2379,17 +2461,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         it.el.style.filter='brightness(.95)';
       }
     }
-    // 这一摞现在有多厚（封面 + 折条）。refitCards 拿它当折叠的门槛：
-    // 折掉的那张留下的洞，正好和摞一样高，才不会有天窗。
-    function pileH(){ return (pileCover?pileCover.h:0)+pile.length*PILE_STEP; }
     // 放不下了就把压在底下的那张淡掉。不封顶的话这一摞会顺着窗口一路长下去，盖住整句。
     function dropPile(it){
       const el=it.el;
       // 和纸片同一档时长：摞先散完、纸片还在飞，会像两件事
       el.style.transition='transform .38s cubic-bezier(.3,.7,.2,1), opacity .34s linear';
-      el.style.transform='translate('+it.tx.toFixed(1)+'px,'+(it.ty+9).toFixed(1)+'px)'+
-        ' translate(-50%,-50%) rotate('+it.rot.toFixed(2)+'deg) scale('+
-        (it.sx||1).toFixed(2)+','+it.sy.toFixed(3)+')';
+      el.style.transform=pileStyle(it, 9);
       el.style.opacity='0';
       setTimeout(function(){ el.remove(); },460);
     }
@@ -2403,9 +2480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         const it=gone[i], el=it.el;
         if(instant){ el.remove(); continue; }
         el.style.transition='transform .44s cubic-bezier(.3,.7,.2,1), opacity .40s linear';
-        el.style.transform='translate('+it.tx.toFixed(1)+'px,'+(it.ty-6).toFixed(1)+'px)'+
-          ' translate(-50%,-50%) rotate('+it.rot.toFixed(2)+'deg) scale('+
-          (it.sx||1).toFixed(2)+','+it.sy.toFixed(3)+')';
+        el.style.transform=pileStyle(it, -6);
         el.style.opacity='0';
         setTimeout(function(){ el.remove(); },520);
       }
@@ -2419,16 +2494,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       const w0=f.offsetWidth, h0=f.offsetHeight;
       const r=f.getBoundingClientRect();
       if(!w0||!h0||r.width<2||r.height<2){ s.el.remove(); return; }
-      const c=s.el.cloneNode(true);
-      // 盖印那一下的动画类别带过来，否则会在摞里重播一次，成了重影
-      const cs=c.querySelector('.stamp');
-      if(cs) cs.classList.remove('stamp-in');
+      const c=cloneSlip(s, w0, h0);
       const w=document.createElement('div');
       w.className='pk';
       w.style.width=w0+'px'; w.style.height=h0+'px';
-      c.style.left='0'; c.style.top='0'; c.style.margin='0';
-      c.style.width=w0+'px'; c.style.height=h0+'px';
-      c.style.opacity='1'; c.style.transform='none';   // 角度交给外层，内层别再叠一次
       w.appendChild(c);
       const it={el:w, tx:r.left+r.width/2, ty:r.top+r.height/2, h:h0, w:w0,
                 rot:s.rot, sx:1, sy:1, jx:0};
@@ -2460,6 +2529,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       layoutPile(true);
       s.el.remove();
     }
+    /* ==================== 八、撕走：换句与间奏共用 ==================== */
     // 换句：这一叠纸被撕走。本体立刻收掉，纸在浮层里各自飞散。
     // 每张纸抽一整套自己的参数：什么时候起跑、走多久、走哪条曲线、
     // 离墙多远（景深三档）、中途抬多高、什么时候化掉。
@@ -2541,18 +2611,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         w.style.setProperty('--tr',(r0+mag*sign).toFixed(1)+'deg');
         w.style.setProperty('--sc',sc.toFixed(3));
         w.style.setProperty('--sm',sm.toFixed(3));
-        const c=s.el.cloneNode(true);
-        // 克隆会把「盖下去」那一下的动画类也带过来，在浮层里再播一次就成了重影
-        const cs=c.querySelector('.stamp');
-        if(cs) cs.classList.remove('stamp-in');
-        c.style.left='0'; c.style.top='0';
-        c.style.width=r.width+'px'; c.style.height=r.height+'px';
-        c.style.margin='0'; c.style.opacity='1';
-        c.style.transform='none';            // 角度归外层管，内层别叠一次
+        const c=cloneSlip(s, r.width, r.height);
         // 渐隐全部改成按飞行时长的比例算，不再各档写死毫秒。
         // 原来远端只给 110ms：纸刚离开原位就淡没了，看着像画面闪了一下。
-        // 现在每档都拿七到八成的时间去淡，收尾拖到整段飞行的末尾；
-        // 而且「延迟 + 渐隐」始终留一成余量 —— 外壳的 animationend 一到就把整张
+        // 现在每档都拿七八成的时间去淡，收尾拖到整段飞行的末尾；
+        // 而且「延迟 + 渐隐」始终留一成余量——外壳的 animationend 一到就把整张
         // 摘掉，渐隐要是比外壳还长，后半截就被硬切，等于白加。
         let fd,fdl;
         if(d===0){ fdl=dl+dur*0.10; fd=dur*0.80; }        // 远端：淡得略急，靠消失得快显出远
@@ -2570,6 +2633,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       while(tearLayer.children.length>30) tearLayer.firstChild.remove();
     }
 
+    /* ==================== 九、换句与间奏 ==================== */
     function hideDots(){
       interlude=false;
       stage.classList.remove('rest');
@@ -2657,6 +2721,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }, SLIDE+10);
     }
 
+    /* ==================== 十、碎掉退场：另外两套切句时用 ==================== */
     // ---- 切句退场：旧句被复制到 fixed 浮层里，切成碎片由物理带走 ----
     // 本体立刻换成新句，退场和入场并行，歌词节奏一点不耽误，也不会出现半秒空白。
     const FRAG=3;        // 每个字切成几段
@@ -2847,6 +2912,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       applySlots(s);
     }
 
+    /* ==================== 十一、对外接口 ==================== */
     function render(s){
       lastState=s;
       const k=s.kind||'idle';
