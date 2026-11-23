@@ -1513,17 +1513,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #tear .slip.diss{animation:cardfade var(--fd,300ms) var(--fdl,0ms) linear both;}
     @keyframes cardfade{0%{opacity:1;}100%{opacity:0;}}
     /* ---- 间奏：纸一张张失去依托，掉出窗口下沿 ----
-       和撕走共用一副浮层身板，区别只在方向和曲线：撕走是横向被抽离（有下一句来抢位），
-       这里是竖直坠落——间奏没有人打断，纸是自己掉下去的，所以走重力的曲线：
-       起手几乎不动，越到后面越快。58% 之前不淡，掉的过程要看得见，
-       太早开始淡就像被擦掉，而不是掉下去。 */
-    #tear .flyw.sink{animation:cardsink var(--dur,800ms) 0ms
-        cubic-bezier(.36,.02,.80,.55) both;will-change:transform,opacity;}
+       和撕走共用一副浮层身板，区别在方向和节奏：撕走是横向被抽离（有下一句来抢位），
+       这里是竖直坠落——间奏没有人打断，纸是自己掉下去的。
+       曲线没有用「重力」那条前段极慢的：窗口下沿离最下面那张纸只有一百来像素，
+       真按 t² 走，前半程几乎不动，看上去就是「啪」一下不见了，不像掉下去。
+       所以改成分段、全程 linear：起手就先滑一小段，中段匀速，末段加速并淡出。 */
+    #tear .flyw.sink{animation:cardsink var(--dur,900ms) 0ms linear both;
+        will-change:transform,opacity;}
     @keyframes cardsink{
       0%{transform:translate(0,0) rotate(var(--r0,0deg)) scale(1);opacity:1;}
-      58%{opacity:1;}
+      18%{transform:translate(calc(var(--sx,0px)*.45),calc(var(--sy,400px)*.06))
+            rotate(calc(var(--r1,0deg)*.18)) scale(1);opacity:1;}
+      42%{transform:translate(calc(var(--sx,0px)*-.22),calc(var(--sy,400px)*.24))
+            rotate(calc(var(--r1,0deg)*.45)) scale(.99);opacity:1;}
+      70%{transform:translate(calc(var(--sx,0px)*.34),calc(var(--sy,400px)*.56))
+            rotate(calc(var(--r1,0deg)*.78)) scale(.98);opacity:.78;}
       100%{transform:translate(var(--sx,0px),var(--sy,400px))
-            rotate(var(--r1,0deg)) scale(.96);opacity:0;}
+            rotate(var(--r1,0deg)) scale(.95);opacity:0;}
     }
     /* ---- 一句太长时，顶上那几张叠成一摞 ----
        以前是压扁之后继续往上推，推出窗口就没了；现在收进摞里就不走了：
@@ -2279,12 +2285,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       w.style.left=r.left+'px'; w.style.top=r.top+'px';
       w.style.width=r.width+'px'; w.style.height=r.height+'px';
       // 落的时候带一点横漂和偏转，不然一排纸笔直往下掉，像下饺子
-      const drift=Math.random()*12-6;
+      const drift=Math.random()*24-12;
+      const sy=window.innerHeight-r.top+60;          // 落点：窗口下沿再往外一点
       w.style.setProperty('--r0',s.rot.toFixed(1)+'deg');
-      w.style.setProperty('--r1',(s.rot+(4+Math.random()*7)*(drift<0?-1:1)).toFixed(1)+'deg');
+      w.style.setProperty('--r1',(s.rot+(8+Math.random()*8)*(drift<0?-1:1)).toFixed(1)+'deg');
       w.style.setProperty('--sx',drift.toFixed(1)+'px');
-      w.style.setProperty('--sy',(window.innerHeight-r.top+60).toFixed(0)+'px');
-      w.style.setProperty('--dur',(740+Math.random()*150).toFixed(0)+'ms');
+      w.style.setProperty('--sy',sy.toFixed(0)+'px');
+      // 纸不是石头：它是飘着下去的，所以给得比自由落体慢很多，还要左右摆两下。
+      // 摆的部分在 keyframes 里（横向 + .45 / -.22 / .34 三次变号），这里只管时长。
+      // 慢是关键：最下面那张离窗口下沿只有一百来像素，走快了就是「闪一下不见」，
+      // 慢下来才看得出是它自己在往下掉。上面那些行程长，按比例再多给一点。
+      w.style.setProperty('--dur',Math.min(2000,Math.max(900,800+1.5*sy)).toFixed(0)+'ms');
       w.appendChild(cloneSlip(s, r.width, r.height));
       w.addEventListener('animationend',function(e){ if(e.target===w) w.remove(); });
       tearLayer.appendChild(w);
