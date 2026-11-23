@@ -2032,6 +2032,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     const pinTitle=document.getElementById('pinTitle');
     const pinSub=document.getElementById('pinSub');
     let slips=[], cardOverflow=0, pinMode='', pinTxt='';
+    // 间奏的同心圆环阵先关掉（绪 2026-11-23：那个不满意，以后再说）。
+    // 代码与样式都留着，把这里改成 true 就原样回来。
+    const PIN_ENABLED=false;
 
     // 纸片长什么样必须由种子定死：每帧重抽的话整面墙会像噪点一样抖。
     function h32(a,b){
@@ -2181,6 +2184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     function syncPin(mode,title,sub){
       if(!pinEl) return;
+      if(!PIN_ENABLED) mode='off';      // 关掉时一律收成 off，调用点不用逐个改
       const t=title||'', s=sub||'';
       if(mode===pinMode && (mode!=='title' || t===pinTxt)) return;
       pinMode=mode;
