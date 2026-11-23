@@ -1379,15 +1379,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
        斜切/锯齿轮廓（c1、c2）留着——那是这张纸的撕口，压扁了也该在。
        封面例外：它是整张纸，字要留着；也因为有整张纸的身板，才敢把硬影加回来——
        一张纸压在整摞纸上，边上没有影就浮起来了。 */
-    #pile .pk:not(.cover) .face{color:transparent !important;text-shadow:none !important;}
-    #pile .pk.cover .slip{box-shadow:3px 4px 0 rgba(0,0,0,.62);}
+    #pile .pk:not(.cover) .face{color:transparent !important;text-shadow:none !important;
+      /* 折起来的纸条看到的是纸的切边，是齐的。斜切和锯齿（c1、c2）是整张纸的撕口，
+         压在 5px 高的条上就成了几粒咬痕，反倒碎。 */
+      clip-path:none !important;}
+    #pile .pk.cover .slip{box-shadow:2px 3px 0 rgba(0,0,0,.5);}
     /* 这道暗边按 sy 反向补高：折条被压到只剩一成厚，1px 的线也会跟着被压成
        0.12px。所以写成 calc(1px / --sy)，压多少补多少，落在眼里始终是一条线。
        只留一道很淡的影：白纸上压一点点黑就发灰，太实会变成几根水泥棱。
        一摞纸的厚度是靠这条边＋每层错开的那一两像素数出来的，不是靠加黑。 */
     #pile .pk::after{content:'';position:absolute;left:0;right:0;bottom:0;
       height:calc(1px / var(--sy,1));
-      background:rgba(0,0,0,.2);pointer-events:none;}
+      background:rgba(0,0,0,.3);pointer-events:none;}
     /* ---- 彩蛋：一张纸被火烧掉 ----
        它不走飞行也不走淡出，换一条消亡路径：先被抽出半格停住，然后从下沿往上被裁掉，
        火舌踩着同一条裁切线一起长起来，最后一点火星窜出去。
@@ -2344,8 +2347,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
        不能直接给 .slip 加动画——它的 transform 每帧被入场动画写死，两条动画抢同一个
        属性，谁后写谁生效；所以照旧克隆到浮层，只是这回落下就不走了。 */
     const PILE_MAX=6;          // 封面底下最多再压几张折条
-    const PILE_SLICE=7;        // 折起来之后那一条有多高（px）
-    const PILE_STEP=1.9;       // 每多一张，下面那些各沉多少（px）——这一格就是厚度
+    const PILE_SLICE=5;        // 折起来之后那一条有多高（px）
+    const PILE_STEP=1.6;       // 每多一张，下面那些各沉多少（px）——这一格就是厚度
     let pile=[], pileCover=null;
     function pileStyle(it){
       // 先 translate 到落点、再 -50% 归到中心，所以缩放和旋转都绕着自己的中心走，
@@ -2371,13 +2374,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       for(let i=0;i<pile.length;i++){
         const it=pile[i];
         it.tx=cx+it.jx;
-        it.ty=base+PILE_SLICE/2+i*PILE_STEP;
+        // 每张多沉的那一格带一点随手误差：真叠出来的摞不会是一格一格的等距，
+        // 但差太多就成了散纸，所以只给 ±0.15。
+        it.ty=base+PILE_SLICE/2+i*PILE_STEP+(it.jt||0);
+        // 宽度统一收成封面的宽：纸本来就是一张张一样的，只有进了这一摞才被折起来。
+        // 各按各的原宽摆，边上就参差成几块长短不一的小方块——那不是纸摞，是色块。
+        it.sx=pileCover?(pileCover.w/it.w):0.94;
         it.el.style.transition=tr;
         it.el.style.transform=pileStyle(it);
         it.el.style.setProperty('--sy',it.sy.toFixed(3));
-        // 不再逐层压暗：白纸稍微一压就成了灰条，倒像在纸上码了几根水泥。
-        // 层次交给错开的位置和那道细边——纸摞本来就该是同一个白，
-        // 深浅是光打出来的，不是纸自己的颜色。
+        // 折进去的纸落在摞的阴影里，统一压暗一档——不逐层递减：
+        // 递减会让白纸越往下越像灰条，成了在纸上码水泥。
+        // 只压这一档，红黑两色条就没那么跳，整摞看着是一叠，不是几道横杠。
+        it.el.style.filter='brightness(.95)';
       }
     }
     // 这一摞现在有多厚（封面 + 折条）。refitCards 拿它当折叠的门槛：
@@ -2430,7 +2439,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       c.style.width=w0+'px'; c.style.height=h0+'px';
       c.style.opacity='1'; c.style.transform='none';   // 角度交给外层，内层别再叠一次
       w.appendChild(c);
-      const it={el:w, tx:r.left+r.width/2, ty:r.top+r.height/2, h:h0,
+      const it={el:w, tx:r.left+r.width/2, ty:r.top+r.height/2, h:h0, w:w0,
                 rot:s.rot, sx:1, sy:1, jx:0};
       // 起手钉在原位：这一帧它和 #cards 里那张正好重合，看不出换了容器
       w.style.setProperty('--sy',it.sy.toFixed(3));
@@ -2449,8 +2458,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 但也不能全正，留一点点歪才看得出是一张张压上去的。
         it.sy=PILE_SLICE/h0;
         it.sx=0.94;
-        it.rot=s.rot*0.15;
-        it.jx=(Math.random()*2.6-1.3);
+        it.rot=(Math.random()*1.1-0.55);
+        it.jx=(Math.random()*1.7-0.85);
+        it.jt=(Math.random()*0.3-0.15);
         w.style.setProperty('--sy',it.sy.toFixed(3));
         pile.unshift(it);                                // 新的紧贴封面
         while(pile.length>PILE_MAX) dropPile(pile.pop());
