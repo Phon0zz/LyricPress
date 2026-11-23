@@ -6,18 +6,8 @@ APP="build/词卷.app"
 INSTALL="/Applications/词卷.app"
 LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-
-swiftc -O src/main.swift src/AppleLyrics.swift src/NeteaseYRC.swift src/SpectrumTap.swift \
-    -o "$APP/Contents/MacOS/CiJuan" \
-    -framework Cocoa -framework WebKit -framework CoreAudio -framework Accelerate
-
-cp src/Info.plist "$APP/Contents/Info.plist"
-cp src/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-xattr -cr "$APP" 2>/dev/null || true
-codesign --force --sign - --identifier local.xu.cijuan "$APP" >/dev/null 2>&1 || true
-echo "built: $APP"
+# 编译 + 组装成 .app（与打 dmg 共用同一段，见 bundle.sh）
+./bundle.sh
 
 # 装到「应用程序」。装完之后把沙箱里这份删掉：
 # 机器上只允许存在一个可运行的副本。两份同时存在时，双击「应用程序」里那个
