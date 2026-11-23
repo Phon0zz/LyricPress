@@ -2007,6 +2007,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       slips=[];
       for(const el of Array.from(tearLayer.children)) el.remove();
     }
+    // 红:黑:白 = 1:3:6。有色纸只插在白纸之间的空隙里，一格最多一张，
+    // 所以永远不会两张红或两张黑挨着；位置与谁当红都由句号做种子，同句重绘不变。
+    function cardColors(n, seed){
+      let nr = n>=4 ? Math.max(1, Math.round(n*0.1)) : 0;
+      let nk = Math.round(n*0.3);
+      if(nr+nk>n-1) nk=Math.max(0, n-1-nr);      // 至少留一张纸白，不然整句没有底
+      const ne=nr+nk, nw=n-ne;
+      let st=(seed>>>0)||0x9e3779b9;
+      const rnd=()=>{ st=(Math.imul(st,1664525)+1013904223)>>>0; return st/4294967296; };
+      const gaps=[];
+      for(let i=0;i<=nw;i++) gaps.push(i);
+      for(let i=gaps.length-1;i>0;i--){ const j=(rnd()*(i+1))|0; const t=gaps[i]; gaps[i]=gaps[j]; gaps[j]=t; }
+      const hot=gaps.slice(0,ne);               // 哪些空隙里放有色纸
+      for(let i=hot.length-1;i>0;i--){ const j=(rnd()*(i+1))|0; const t=hot[i]; hot[i]=hot[j]; hot[j]=t; }
+      const redSet=new Set(hot.slice(0,nr));    // 其中哪几张是红的
+      const hotSet=new Set(hot);
+      const out=[];
+      for(let g=0;g<=nw;g++){
+        if(g>0) out.push('w');
+        if(hotSet.has(g)) out.push(redSet.has(g)?'r':'k');
+      }
+      return out;
+    }
     function buildCards(lineIdx){
       cardWrap.textContent='';
       slips=[];
@@ -2018,11 +2041,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       for(let i=0;i<toks.length;i++) if(toks[i].k!=='sp') items.push(i);
       if(!items.length) return;
       const seed=((lineIdx>=0?lineIdx:0)*977+13)|0;
-      // 红与黑都是「层级工具」，不是花样：一句最多各一块，而且不许挨着。
-      // 撒开了就变成番茄酱，糊在一起就成了黑疙瘩——这都是亲手试出来的教训。
-      const ri=items.length>=3 ? h32(seed,7)%items.length : -1;
-      let bi=items.length>=4 ? h32(seed,11)%items.length : -1;
-      if(bi>=0 && Math.abs(bi-ri)<2) bi=-1;
+      // 红:黑:白 = 1:3:6，按这一句的词数算配额，位置用种子打散。
+      // 红与黑是「层级工具」不是花样，所以两张有色纸之间必须隔着一张白纸——
+      // 三块黑连成一条黑杠比配色失衡更难看，这一条比比例本身更硬。
+      const plan=cardColors(items.length, seed);
       for(let n=0;n<items.length;n++){
         const ti=items[n], tk=toks[ti];
         let c=0;
@@ -2036,8 +2058,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ink.textContent=tk.s;
         face.appendChild(ink);
         sl.appendChild(face);
-        if(n===ri) sl.className='slip r';
-        else if(n===bi) sl.className='slip k';
+        if(plan[n]==='r') sl.className='slip r';
+        else if(plan[n]==='k') sl.className='slip k';
         // 字体、边型、倾角、左右偏移、字号、内边距——六轴都从种子里取
         const fam=SLIP_FONTS[h%SLIP_FONTS.length];
         face.style.fontFamily=fam.f;
