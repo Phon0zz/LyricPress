@@ -1458,7 +1458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
        --ay 是抬升量（负值向上），--sm 是半程的大小，让远近两档在中途就分开。 */
     @keyframes cardtear{
       0%{transform:translate(0,0) rotate(var(--r0,0deg)) scale(1);}
-      46%{transform:translate(calc(var(--tx,36px)*.4),var(--ay,0px))
+      46%{transform:translate(calc(var(--tx,36px)*.52),var(--ay,0px))
             rotate(var(--rm,0deg)) scale(var(--sm,.98));}
       100%{transform:translate(var(--tx,36px),var(--ty,0px))
             rotate(var(--tr,0deg)) scale(var(--sc,.94));}
@@ -2681,7 +2681,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let burnIdx=-1;
       if(BURN_ENABLED && cand.length && n>=4 && Math.random()<BURN_P) burnIdx=cand[Math.random()*cand.length|0];
       const mid=(n-1)/2;
-      const cx=calm?0.55:1;
+      const cx=calm?0.85:1;
       const fromMid=Math.random()<.6;      // 多数从中缝两头断，偶尔从最上面往下传
       const phase=Math.random()*TEAR_DEPTH.length|0;
       for(let j=0;j<n;j++){
@@ -2694,11 +2694,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 少数留下来「被风卷」——先原地飘一点再猛地被带走，乱就乱在这几张身上。
         const out=Math.random()<.65;
         let tx,sc,ay,mag,sm;
-        if(d===0){ tx=(16+Math.random()*8)*cx; sc=.83+Math.random()*.05;
+        // 远端:16~24 → 34~46，中:28~38 → 58~72，近:42~52 → 82~98。
+        // 之前飞得太客气：窗口就这么宽，纸横向挪不到半列就开始淡，
+        // 看着不像被抽走，倒像自己褪色。宁可在窗口边缘被裁一刀——那正是抽走的痕迹。
+        if(d===0){ tx=(50+Math.random()*16)*cx; sc=.83+Math.random()*.05;
                    ay=-(2+Math.random()*3); mag=3+Math.random()*4; sm=.94; }
-        else if(d===1){ tx=(28+Math.random()*10)*cx; sc=.92+Math.random()*.04;
+        else if(d===1){ tx=(86+Math.random()*18)*cx; sc=.92+Math.random()*.04;
                    ay=-(4+Math.random()*4); mag=6+Math.random()*6; sm=.97; }
-        else { tx=(42+Math.random()*10)*cx; sc=1+Math.random()*.06;
+        else { tx=(120+Math.random()*25)*cx; sc=1+Math.random()*.06;
                    ay=-(7+Math.random()*5); mag=9+Math.random()*9; sm=1.01; }
         // 飞行时长整体放宽一档：以前 240~330ms，纸刚离位就已经淡到看不见，
         // 像是被「擦」掉而不是被抽走。现在留出足够的时间让它飞一段、慢慢散。
