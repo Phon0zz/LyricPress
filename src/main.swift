@@ -1312,6 +1312,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     .slip .face.c1{clip-path:polygon(3% 0,100% 2%,97% 97%,0 100%);}
     .slip .face.c2{clip-path:polygon(0 0,100% 0,96% 11%,100% 23%,95% 35%,100% 48%,
                                     96% 61%,100% 74%,95% 87%,100% 100%,0 100%);}
+    /* —— 彩蛋一：金箔字。只把字的颜色换成金色，纸还是原来那张纸，
+       底色、剪口、倾角全都不动，所以它依旧是一张「剪下来的纸」而不是一张卡片。
+       金分两种，因为同一种金压不住两种底：
+         gk 黑纸上用亮金（暗底上亮度要够，不然像脏了）
+         gw 白纸上用暗金（白底上亮金会糊成一片黄，读不出来） */
+    .slip.gk .face{color:#E9C877;text-shadow:0 0 .16em rgba(233,200,119,.42);}
+    .slip.gw .face{color:#B0841C;text-shadow:0 0 .10em rgba(176,132,28,.32);}
+    /* —— 彩蛋二：信封形的印。一条方框加一道折口，挂在最后一张纸的下缘，
+       一半露在纸外，像顺手盖的。挂在纸片内部而不是纸片列上：
+       换句撕走时它跟着那张纸一起飞，不会凭空消失。
+       墨色按纸的颜色换：白纸红印（正片叠底，像压进去的），
+       黑纸用不叠底的偏亮红（正片叠底会直接看不见），红纸换黑印。 */
+    .slip .stamp{position:absolute;left:0;top:0;width:36px;height:27px;
+      display:none;z-index:3;opacity:.9;color:#C1121F;
+      mix-blend-mode:multiply;transform:rotate(-8deg);pointer-events:none;}
+    .slip .stamp.on{display:block;}
+    .slip .stamp.on-k{color:#D8202B;mix-blend-mode:normal;opacity:.82;}
+    .slip .stamp.on-r{color:#0B0B0B;mix-blend-mode:normal;opacity:.78;}
+    .slip .stamp svg{display:block;width:100%;height:100%;}
+    /* 盖下去这一下：从大一号压到原寸，只有 170ms，慢一点就成了「贴」而不是「盖」 */
+    .slip .stamp.stamp-in{animation:stampin 170ms cubic-bezier(.2,.85,.3,1) both;}
+    @keyframes stampin{
+      0%{opacity:0;transform:rotate(-8deg) scale(1.85);}
+      55%{opacity:.95;}
+      100%{opacity:.9;transform:rotate(-8deg) scale(1);}
+    }
     /* 撕走的纸压在纸片列下面（#cards 是 5）：新句是立刻贴上的，
        旧句要是压在它上面，这两百毫秒里两行字会互相盖，谁都读不成句。
        藏在后面反而对——旧纸从新纸背后被抽走，只在列的右缘露出来。 */
@@ -2040,6 +2066,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     const pinTitle=document.getElementById('pinTitle');
     const pinSub=document.getElementById('pinSub');
     let slips=[], cardOverflow=0, pinMode='', pinTxt='';
+    let stampOn=false, stampDone=false;      // 这一句要不要盖印、盖过了没有
     // 间奏的同心圆环阵先关掉（绪 2026-11-23：那个不满意，以后再说）。
     // 代码与样式都留着，把这里改成 true 就原样回来。
     const PIN_ENABLED=false;
@@ -2078,6 +2105,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       return out;
     }
+    /* —— 预告信的两个彩蛋。都按「一句抽一次」，不按词抽：
+       短句里挤进两个彩蛋就不像彩蛋了，像坏了。
+       频率只改这两个数：0.025 大约四十句撞一次；想先看效果，临时写成 1。
+       两者都只在预告信这一套里，别的排版一行都不碰。 */
+    const GOLD_P=0.025;      // 整句里有一张纸换成金箔字
+    const STAMP_P=0.025;     // 整句的最后一张纸上盖一个信封印
     function buildCards(lineIdx){
       cardWrap.textContent='';
       slips=[];
@@ -2093,6 +2126,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // 红与黑是「层级工具」不是花样，所以两张有色纸之间必须隔着一张白纸——
       // 三块黑连成一条黑杠比配色失衡更难看，这一条比比例本身更硬。
       const plan=cardColors(items.length, seed);
+      // 金箔只换字的颜色，所以候选得排除红纸——红配金糊成一片橙，两种金都不成立。
+      let goldAt=-1;
+      stampOn = Math.random()<STAMP_P;
+      stampDone = false;
+      if(Math.random()<GOLD_P){
+        const cand=[];
+        for(let n=0;n<items.length;n++) if(plan[n]!=='r') cand.push(n);
+        if(cand.length) goldAt=cand[(Math.random()*cand.length)|0];
+      }
       for(let n=0;n<items.length;n++){
         const ti=items[n], tk=toks[ti];
         let c=0;
@@ -2108,6 +2150,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sl.appendChild(face);
         if(plan[n]==='r') sl.className='slip r';
         else if(plan[n]==='k') sl.className='slip k';
+        // 抽中的那张：黑纸配亮金、白纸配暗金，纸不动
+        if(n===goldAt) sl.classList.add(plan[n]==='k'?'gk':'gw');
         // 字体、边型、倾角、左右偏移、字号、内边距——六轴都从种子里取
         const fam=FONT_POOL[h%FONT_POOL.length];
         face.style.fontFamily=fam.f;
@@ -2158,6 +2202,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 套印不准：墨先偏一点再归位，看着像印上去的而不是排上去的
         s.ink.style.transform='translate('+(s.io[0]+1.8*q).toFixed(2)+'px,'+(s.io[1]-1.4*q).toFixed(2)+'px)';
       }
+      // 印要等最后一个字贴稳了再盖：盖在半空里、或者盖在还没贴上的空白纸上，都不像真的
+      if(stampOn && !stampDone && slips.length){
+        const last=slips[slips.length-1];
+        if(last.k>=1){ stampDone=true; addStamp(last); }
+      }
       if(cardOverflow>0.5){
         let prog=t1>t0?(p-t0)/(t1-t0):1;
         prog=Math.max(0,Math.min(1,prog));
@@ -2170,6 +2219,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 景深用固定配额轮着分、快慢两组都必须有——纯随机又会糊回一团噪点。
     const TEAR_DEPTH=[1,2,0,2,0,1,2,1,0,2,1,0];
     const TEAR_EASE=['cubic-bezier(.10,.84,.20,1)','cubic-bezier(.50,.04,.82,.28)'];
+    // 信封印：一条方框加一道折口（外加一个小点当封口扣），红墨压进纸里。
+    // 用 currentColor 画，三种纸各自换墨色，靠 CSS 里 .on / .on-k / .on-r 决定。
+    // 挂在最后一张纸的内部，换句撕走时它跟着这张纸一起飞。
+    const STAMP_SVG='<svg viewBox="0 0 54 41" xmlns="http://www.w3.org/2000/svg">'+
+      '<rect x="1.7" y="1.7" width="50.6" height="37.6" fill="none" '+
+      'stroke="currentColor" stroke-width="2.6"/>'+
+      '<path d="M1.7 1.7 L27 21.6 L52.3 1.7" fill="none" stroke="currentColor" '+
+      'stroke-width="2.6" stroke-linejoin="miter"/>'+
+      '<circle cx="27" cy="21.6" r="2.1" fill="currentColor"/></svg>';
+    function addStamp(s){
+      if(s.el.querySelector('.stamp')) return;
+      const d=document.createElement('div');
+      // 墨色跟着纸走：白纸正片叠底的红印最像压进去的，黑纸得换成不叠底的亮红，红纸换黑印
+      d.className='stamp on'+(s.el.classList.contains('k')?' on-k':(s.el.classList.contains('r')?' on-r':''));
+      // 位置按纸上那一块的实际矩形算。这叠纸是竖排的，.slip 自己的 offsetWidth
+      // 只有几像素（宽度不在它身上），拿它定位会把印甩到纸外面去。
+      const r=s.el.querySelector('.face').getBoundingClientRect();
+      // 偏左挂出去一半，一半压在纸上，才像随手盖的而不是居中排的
+      d.style.left=(-r.width*0.55).toFixed(1)+'px';
+      d.style.top=(r.height-15).toFixed(1)+'px';
+      d.innerHTML=STAMP_SVG;
+      s.el.appendChild(d);
+      void d.offsetHeight;             // 先落一次样式，进场动画才会从头播
+      d.classList.add('stamp-in');
+    }
     function tearCards(){
       const live=[];
       for(let i=0;i<slips.length;i++) if(slips[i].k>0.15) live.push(i);
@@ -2213,6 +2287,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         w.style.setProperty('--sc',sc.toFixed(3));
         w.style.setProperty('--sm',sm.toFixed(3));
         const c=s.el.cloneNode(true);
+        // 克隆会把「盖下去」那一下的动画类也带过来，在浮层里再播一次就成了重影
+        const cs=c.querySelector('.stamp');
+        if(cs) cs.classList.remove('stamp-in');
         c.style.left='0'; c.style.top='0';
         c.style.width=r.width+'px'; c.style.height=r.height+'px';
         c.style.margin='0'; c.style.opacity='1';
