@@ -1,1 +1,17 @@
+# 构建产物（app / dmg / 压缩包）
 build/
+*.dmg
+*.zip
+
+# 系统与编辑器杂项
+.DS_Store
+.metadata_never_index
+*.miora
+
+# 开发备份、临时快照与预览原图（README 用图在 docs/screenshots/）
+previews/
+src/verse.backup-*.html
+
+# 本地开发原型（不参与构建）
+kwback-demo.html
+tri-test.html

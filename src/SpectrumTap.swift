@@ -30,30 +30,28 @@ final class SpectrumTap {
     func start() -> Bool {
         if running { return true }
 
-        // 排除自己：万一以后词卷自己出声，也不会把自己录进去
+        // 排除自己：万一以后 LyricPress 自己出声，也不会把自己录进去
         let desc = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
-        desc.name = "词卷频谱"
+        desc.name = "LyricPress 频谱"
         desc.isPrivate = true
         desc.muteBehavior = .unmuted
 
         var tap: AudioObjectID = 0
         let created = AudioHardwareCreateProcessTap(desc, &tap)
         guard created == noErr, tap != 0 else {
-            NSLog("词卷：创建音频 tap 失败 \(created)（多半是没有系统音频录制授权）")
-            dbgLog("tap create failed st=\(created)")
+            NSLog("LyricPress：创建音频 tap 失败 \(created)（多半是没有系统音频录制授权）")
             return false
         }
 
         guard let uid = Self.tapUID(tap) else {
-            NSLog("词卷：读 tap UID 失败")
-            dbgLog("tap uid failed")
+            NSLog("LyricPress：读 tap UID 失败")
             AudioHardwareDestroyProcessTap(tap)
             return false
         }
 
         let aggregate: [String: Any] = [
-            kAudioAggregateDeviceUIDKey: "com.xu.cijuan.spectrum." + UUID().uuidString,
-            kAudioAggregateDeviceNameKey: "词卷频谱",
+            kAudioAggregateDeviceUIDKey: "com.xu.lyricpress.spectrum." + UUID().uuidString,
+            kAudioAggregateDeviceNameKey: "LyricPress 频谱",
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceIsStackedKey: false,
             kAudioAggregateDeviceTapAutoStartKey: true,
@@ -66,8 +64,7 @@ final class SpectrumTap {
         var agg: AudioObjectID = 0
         let made = AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &agg)
         guard made == noErr, agg != 0 else {
-            NSLog("词卷：创建聚合设备失败 \(made)")
-            dbgLog("agg create failed st=\(made)")
+            NSLog("LyricPress：创建聚合设备失败 \(made)")
             AudioHardwareDestroyProcessTap(tap)
             return false
         }
@@ -97,8 +94,7 @@ final class SpectrumTap {
             DispatchQueue.main.async { self?.onLevel?(level) }
         }
         guard hooked == noErr, let proc else {
-            NSLog("词卷：装 IOProc 失败 \(hooked)")
-            dbgLog("ioproc failed st=\(hooked)")
+            NSLog("LyricPress：装 IOProc 失败 \(hooked)")
             AudioHardwareDestroyAggregateDevice(agg)
             AudioHardwareDestroyProcessTap(tap)
             return false
@@ -106,8 +102,7 @@ final class SpectrumTap {
 
         let started = AudioDeviceStart(agg, proc)
         guard started == noErr else {
-            NSLog("词卷：启动聚合设备失败 \(started)")
-            dbgLog("device start failed st=\(started)")
+            NSLog("LyricPress：启动聚合设备失败 \(started)")
             AudioDeviceDestroyIOProcID(agg, proc)
             AudioHardwareDestroyAggregateDevice(agg)
             AudioHardwareDestroyProcessTap(tap)
@@ -118,7 +113,6 @@ final class SpectrumTap {
         aggID = agg
         procID = proc
         running = true
-        dbgLog("tap running")
         return true
     }
 

@@ -26,9 +26,14 @@ let ttmlMarker = Data("<tt ".utf8)
 // MARK: 归一化与匹配
 
 func normKey(_ s: String) -> String {
+    /* 先去掉变音符号再逐字过滤。葡语/西语/法语歌的歌手名几乎都带重音：
+       「Vinícius de Moraes」和「Vinicius de Moraes」是同一个人，
+       不折叠的话 nePick 会认定歌手对不上，把正确的版本踢出去，
+       转而选一个同名但没有歌词的翻唱 —— 2026-11-29 实测就是这么丢的。 */
+    let folded = s.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil)
     var out = ""
     var depth = 0
-    for ch in s.lowercased() {
+    for ch in folded.lowercased() {
         if "([{（［【".contains(ch) { depth += 1; continue }
         if ")]}）］】".contains(ch) { if depth > 0 { depth -= 1 }; continue }
         if depth > 0 { continue }
@@ -37,19 +42,52 @@ func normKey(_ s: String) -> String {
     return out
 }
 
+/// 简繁折叠：「周杰倫」和「周杰伦」不该因为字形不同被当成两个人。
+/// 只在比对时用，不改动原字符串（屏幕上该显示什么还是什么）。
+func foldScript(_ s: String) -> String {
+    guard s.unicodeScalars.contains(where: { $0.value > 0x2E7F }) else { return s }
+    return s.applyingTransform(StringTransform(rawValue: "Hant-Hans"), reverse: false) ?? s
+}
+
 func artistMatches(_ a: String, _ b: String) -> Bool {
-    let na = normKey(a), nb = normKey(b)
+    let na = normKey(foldScript(a)), nb = normKey(foldScript(b))
     if na.isEmpty || nb.isEmpty { return true }
     if na == nb { return true }
     if na.contains(nb) || nb.contains(na) { return true }
-    // "Lu1" vs "路壹Lu1" 这类中英混写：比首段
-    let sa = na.components(separatedBy: CharacterSet(charactersIn: "&/,")).first ?? na
-    let sb = nb.components(separatedBy: CharacterSet(charactersIn: "&/,")).first ?? nb
-    return !sa.isEmpty && (sa.contains(sb) || sb.contains(sa))
+    /* "Lu1" vs "路壹Lu1" 这类中英混写：比首段。
+       必须在**原始串**上切再归一化 —— normKey 会把 & / , 一起吃掉，
+       在归一化后的串上切永远切不开，这条降级路径以前一直是死的。 */
+    func head(_ s: String) -> String {
+        normKey(foldScript(s.components(separatedBy: CharacterSet(charactersIn: "&/,")).first ?? s))
+    }
+    let sa = head(a), sb = head(b)
+    return !sa.isEmpty && !sb.isEmpty && (sa.contains(sb) || sb.contains(sa))
+}
+
+/// 两份歌词有多像：逐行归一化（去标点空格、简繁折叠）后，看有多少行能在对方里找到。
+/// 不能用字符二元组：英文歌词里 "th" "you" 这种碎片到处都是，
+/// 实测两首毫不相干的歌也能重合到 0.7。整句几乎不会跨歌重复，
+/// 所以行级的区分度是「同歌 1.0 / 异歌 0.0～0.1」这个量级。
+func textOverlap(_ a: [String], _ b: [String]) -> Double {
+    func norm(_ s: String) -> String {
+        var out = ""
+        for ch in foldScript(s).lowercased() where ch.isLetter || ch.isNumber { out.append(ch) }
+        return out
+    }
+    // 太短的行（「哦」「Yeah」）不算数，否则满篇都是巧合
+    let la = a.map(norm).filter { $0.count >= 3 }
+    let lb = b.map(norm).filter { $0.count >= 3 }
+    guard !la.isEmpty, !lb.isEmpty else { return 0 }
+    var hit = 0
+    for x in la {
+        if lb.contains(where: { $0 == x || ($0.count >= 4 && (x.contains($0) || $0.contains(x))) }) {
+            hit += 1
+        }
+    }
+    return min(1, Double(hit) / Double(min(la.count, lb.count)))
 }
 
 // MARK: 扫描索引
-
 func scanAppleIndex() -> [AppleEntry] {
     let fm = FileManager.default
     guard let names = try? fm.contentsOfDirectory(atPath: appleCacheDir.path) else { return [] }
