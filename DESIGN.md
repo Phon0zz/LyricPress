@@ -289,6 +289,7 @@ outro   → [ 收拢淡出, … ]
 |------|----|-------|------|
 | 边框羽化 | `edgeFade` | 8% | 聚集排版画面四周渐隐宽度（占短边） |
 | 甩镜距离 | `whipGapX / whipGapY` | 150 / 600 | 普通换句甩镜两句错开距离（占短边） |
+| 甩镜缓动 | （代码内 `ease`，非 Swift 键） | `cubic-bezier(.42,0,.58,1)` | 通用甩镜/跨模板转场两条容器同向平推的缓动（2027-01-01 由 `.35,0,.85,1` 改对称 ease-in-out：起缓—中快—落缓） |
 | 彩蛋距离 | `eggGapX / eggGapY` | 35% / 已不用 | 彩蛋留屏统一位移长度（占短边，方向归一化后各方向等长；`eggGapY` 不再参与） |
 | 彩蛋概率 | `eggP` | 30% | 每句换句抽彩蛋近距离甩镜的概率（无冷却） |
 | 标题速度 | `titleSpeedPct` | 37% | 无歌词 DVD 弹跳速度倍数 |
@@ -1541,3 +1542,91 @@ Avenir Next Condensed / 兰亭黑字体、同列位居中、同格式）。**已
 - **触发/波形**：`asmBuildSquashPop` 末尾每句抽一次 `spShockOn`；`asmPaintSquashPop` 停稳态按 `tau=p-(shockBase+DELAY+(n-1-i)*stag)` 算 `s=1-A·e^(-λτ)·sin(ωτ)`，横向 `sx=1+(1-s)·SP_X`；波谷 0.914 → 峰 1.045 → 谷 0.977 → 峰 1.012 → 0.62s 回 1。`shockBase=max(sD+SP_POP)`；`avail=nextT0-0.02-(shockBase+DELAY)-DUR`，不足 0.05s 本句不演，否则压小 `stag=min(STAGGER, avail/(n-1))` 保证播完。
 - **调试（已固化删除）**：JS `setSpShockP(v)`、Swift 菜单「外观→压缩弹开余震概率」（`spShockPct`）均已从正式代码清除；概率写死 `const SP_SHOCK_P=0.18`。
 - **验证**：逐帧采样 dip 0.9137 / peak 1.0445 传波顺序正确、回拖重放一致；概率 0 无波；句尾不够自动跳过；120 次命中 22（0.183）；`err=[]`、`node --check`、`swiftc -typecheck`、`./build.sh` 通过。
+
+## 二十九、长体先立 stretch（2027-01-01，新模板·调试锁定；最终版：句首长体列 + 短句压短 + 英文按词计）
+
+- **定位**：只靠**字体排版**把句首做明显（不用颜色动画、不用光效）。方向演变：关键词留在句内拉伸 + 字距 → 关键词摘出独立列 → **不读关键词标记，按句子长度取句首约 1/4 当长体列**（绪定稿：「单纯根据句子长度选取句子前几个字拉长」）。
+- **与现有模板的区分**：kwback / kwglow 的 `scaleY` 是背景字/发光字；halftone 的 1.6× 属网点体系；本套是「剩余正文列 + 左侧句首长体列」的纯字体版面，无网点无光效。
+- **结构**：正文列 `.st-line`（竖排流式容器，列位同正文列：贴右缘字列中心线、垂直居中）只排前缀之外的剩余正文（每个非空格 token = `.st-ch > .st-glyph`，空格 `.st-sp`；括号旁注不进正文；紧邻被摘出前缀的空格省掉）。前缀独立列 `.st-lead`（`position:absolute; display:flex; flex-direction:column`）紧贴正文列左侧、间隔 `ST_GAP=0.12em`。
+- **前缀选择**：单位数 `target = max(1, round(总单位数/4))`；**中文一字 = 1 单位、英文一整词 = 1 单位（按单词，不按字母）**，标点不计且留在正文，空格不进单位。按顺序取句首连续 token 直到取够 target 个词/字（英文整词入列不拆词）。无关键词标记依赖（`kwS/kwE` 不再读）。
+- **逐字格**：中文一字一格；英文整词按字母拆开逐字母一格竖堆（`Array.from`）。英文 glyph 加 `.st-en` → `font-family:"Impact","Avenir Next Condensed",...; font-weight:400`（Impact 极粗压缩体，Mac/Win 双系统自带，零新增字体 / 不改 win-fonts.css）。
+- **长体高度**：列高目标 = 正文列高 `lh`，`n` = 前缀逐字格数（中文 1 字 1 格、英文 1 字母 1 格）；每格 `cellH = min(fs*ST_STRETCH_MAX, max(fs, lh/n))`（`lh=0` 无正文时回退 `fs*ST_STRETCH=1.9`）。**短句时前缀装不下 1.9× 长体则按 `lh/n` 压短（不再保底 1.9），前缀列高 = 正文列高**；最低压到自然字号 1×（首词字母数多于正文格数时停在 1× 并居中，避免压成碎点）；超过 `ST_STRETCH_MAX=3.4` 封顶防条码。字形 `scale(ST_NARROW=0.92, sy=cellH/fs)`，`sy` 可小于 1.9 直至 1。列高与正文列不等时（封顶或 1× 下限）整列相对正文列垂直居中。
+- **无收起**：前缀列入场起 `opacity:1`、第二主色，整句期间保持拉长，唱到不动作（取消原 `ST_SETTLE_DUR` 收紧；没有关键词后若唱到即收会看不到拉长效果）。
+- **普通词**：未唱 `opacity:0` 且 `.st-ch` 在列右侧偏移 `D=fs*ST_SLIDE`；唱到后从右侧向左滑入回正（阻尼弹簧 `x(τ)=D·e^(-λτ)·cos(ωτ)`，`λ=ST_SLIDE_DAMP=16`、`ω=ST_SLIDE_FREQ=21`，过零后向左轻微过冲 ≈ -11% D≈3px 再回正），同步 `ST_FADE=0.16s` 线性淡入；`|x|<0.05px` 吸附 0；暂停冻住、回拖复原。
+- **副歌括号旁注**：仅 `curSection==='chorus'` 且句子含括号内容时生成 `.st-bgnote`：整串去括号 → 竖排、同正文字体（700）、字距 0、主色、字号 `--fs`，作**背景淡字**垫在两列后方（`z-index:1`）；常态 `opacity=ST_NOTE_OP=0.14`；整块按「长体列 + 正文列」两列合并包围盒宽/高分别 `scale` 拉伸/压短填满（布局坐标 `lineBox/leadBox`）；唱到括号首字时轻微发亮一下：`op=OP+(PEAK-OP)·min(1,t/ATTACK)·exp(-max(0,t-ATTACK)/DECAY)`（0.14→0.30→回落 0.14），paint 逐帧驱动（暂停冻住、回拖复原）。非副歌/无括号不生成。
+- **字色**：正文主色 / 前缀第二主色（两色反向；单色封面 HSL+180° 推互补）。
+- **常量**：`ST_STRETCH=1.9`（仅 `lh=0` 回退）、`ST_NARROW=0.92`、`ST_STRETCH_MAX=3.4`、`ST_FADE=0.16`、`ST_GAP=0.12`、`ST_SLIDE=1.25`、`ST_SLIDE_DAMP=16`、`ST_SLIDE_FREQ=21`、`ST_NOTE_OP=0.14`、`ST_NOTE_PEAK=0.30`、`ST_NOTE_ATTACK=0.08`、`ST_NOTE_DECAY=0.28`（`SP_SHOCK_DUR` 行之后）；已删除 `ST_TRACK / ST_TRACK_DUR / ST_SETTLE_DUR`。
+- **接入点**：CSS 块（`.st-line` 系列 + `.st-lead` 系列 + `.st-en`）+ `#asmDissolve/#asmEggLayer` 克隆样式；`asmBuildStretch / asmPaintStretch`；`asmShouldWhip`；`asmClear` 两处选择器 `.st-line, .st-lead, .st-bgnote`；writing-mode 固化列表加 `.st-lead / .st-bgnote`；彩蛋改色跳过 `eggPrevTpl!=='stretch'`；build/paint 分派；入池前临时用过 `ASM_DEV_LOCK='stretch'`，定稿时已删。
+- **验证**（无头 Edge 1440×900）：副歌括号淡字 `oh yeah` 背景 rect 47×143 = 两列并集（左起长体列左、右至正文列右、同顶同高），常态 op 0.14、z 1；verse 不生成；发亮 -0.5s→+1.2s：0.14 / 0.22(+0.04) / 0.30(+0.08 峰) / 0.26 / 0.218 / 0.184 / 0.157 / 0.143，回拖复原；彩蛋克隆保留 `.st-bgnote`；滑入逐帧（首正文词 starts=11.25）：`27.5px op0` → +0.02s `18.23px op0.125` → +0.065 `1.89px` → +0.10 `-2.8px` → +0.131 `-3.13px op0.819`（过冲峰）→ +0.18 `-1.24px op1` → +0.40 `0px`；回拖复原；8 字句（带 kw 标记确认忽略）前缀「夜风」2 字列 22×143=正文高、各 `scale(0.92,3.2408)`；10 字句前缀「我把手」3 字=正文高 166；2 字句「心动」前缀「心」压短到 24px=`scale(0.92,1.08)` 与「动」齐平；`we dance in neon lights`（5 词→1）前缀 `we` Impact 2 格封顶 3.4× 列 150 vs 正文 209 居中；`dancing in the neon lights tonight`（6 词→2）前缀 `dancing in` 9 字母格压短 `sy=1.1812` 列 234=正文 234；`dancing in`（2 词→1）前缀 `dancing` 停在 1×（22px/格）相对正文 `in` 18 居中；`雨停了` 前缀 `雨` `sy=2.1605` 48=48；`I love you` 前缀 `I` 封顶 75 vs 85；`in the night` 前缀 `in` 92=92；时间推进前缀 transform 不变；彩蛋克隆保留 `.st-line` + `.st-lead`（`eggLine=1`）；`err=[]`；`node --check`、`./build.sh` 通过。
+- **状态**：已定稿（2027-01-01）。`ASM_DEV_LOCK` 及调试锁分支已删；`ASM_POOL.verse` 追加 `stretch`（主歌池 9 项），绪随后确认也加副歌 → `ASM_POOL.chorus` 追加 `stretch`（副歌池 13 项）。入池抽样验证（主歌 27 句：首轮 9 句恰为 9 个池内模板各一次、`stretch` 3 次、无池外模板；副歌 40 句：`stretch` 3 次、13 个池内模板全覆盖、无 `base`；主歌命中时 `.st-line/.st-lead` 正常，副歌命中时 `.st-bgnote` 文本 `oh yeah`、op 0.14、z 1、vertical-rl；`err=[]`）。
+- **彩蛋**：评估三个模板专属句内彩蛋方向（A 松绷：唱到前缀时长体列整列 `scaleY` 松一下再阻尼回弹；B 套印错位：停稳后长体列相对正文列竖直错开再滑回；C 抽格：抽走一格活字、余格平分列高再落回）后绪认为效果都不好，**不做专属彩蛋**；跨模板甩镜留屏彩蛋照常生效（克隆保留两色原色、在改色跳过列表）。
+- **副歌括号旁注**：`.st-bgnote` 只在 `curSection==='chorus'` 生成；`stretch` 已入副歌池，副歌随机到它时生效。
+- 预览 `stretch-preview/prefix-*.png`、`font-compare.png`（工作区，未进 git）。
+
+
+## 三十、斜楔劈列 wedge（2027-01-01，新模板·构成主义方向·已定稿·副歌随机池）
+
+- **灵感与定位**：绪提出学《赛博朋克：边缘行者》第一季 OP 的「构成主义版面 + 踩点鼓点」。现有池子里没有硬边几何 / 平涂色块 / 粗黑体这条路；它与 stretch（软弹簧、慢呼吸）正好站在两端——硬、切、一格一格。
+- **雏形选择**：三个候选（色板条带 / **斜楔劈列** / 剪影闪帧）里选斜楔劈列；绪追加两个手感——进度要「卡顿感」、唱得长的词要「往复感」，长音往复定为**锯齿慢锯**（边唱边锯出来）。
+- **数据前提**：前端没有鼓点/音频能量，踩点只能踩每字的开口时间 `starts`（字头≈演唱拍点）；时值 `d = 下一个唱字的开口 − 本字开口`（下一个唱字含被跳过的括号旁注），句末用 `t1`。
+- **画面结构**：
+  - `.wd-line` 粗黑体竖排一列（中文 `Hiragino Sans W8` ↔ Win 字体包替身 Noto Sans SC 800；英文 `.wd-en` Impact 400 侧躺），字色主色 `a`，列位同正文列（贴右缘中心线、垂直居中），括号旁注不进正文。
+  - `.wd-slab` 第二主色剪影条：盖住未唱部分（z-index 11 > 字列 10），上缘是一条固定斜率的斜线（`WD_SKEW=-9°`，右高左低；`skewY` 实现），向左伸出 `WD_PADL=0.60em` 进左侧预留区当刀刃、向右 `WD_PADR=0.24em`。字一直在剪影条下方，刀线退到哪露到哪——**字本身没有逐字动画**，每帧只写剪影条一个 transform（`translate(slabX, ty) skewY(θ)`，`ty = yc − cutX·tanθ`，缓存不变不写）。
+  - 刀线在字列中心的位置 `yc` 在相邻字边界（两字上下沿中点，利用竖排零缝正好是边界）之间移动；句首全盖、句尾全露；无字级时间数据时不放剪影条。
+- **节奏一：短字＝棘轮一刀**（卡顿感来源）：字头前 `pre=min(WD_PRE=0.035, 0.3d)` 秒预抽（刀线上提 `WD_LIFT=0.09em`，下一个字的起点就是上一个的 `to−lift`，衔接无缝）→ 字头 `WD_HIT=0.11s` 内 easeOut、前 45% 冲到位 → 过冲 `ov=min(0.22×字程, WD_OVER=0.20em)` → 平滑回锁 → 到下一字头前完全静止。整句读感 = 冲一下、卡住、再冲一下。
+- **节奏二：长字＝锯齿慢锯**（往复感）：判定 `d > max(WD_LONG_MIN=0.55, 句内中位×WD_LONG_MULT=1.6)` **或** `d ≥ WD_LONG_ABS=1.2s`。整字时值扣 pre 后分 `N=max(2, round(span/WD_SAW_P=0.40))` 轮（2.4s→6 轮 ≈0.39s/轮）；每轮 `f<0.36` 下劈（进度只在此段 easeOut 推进，刀线锯齿同时从 −0.3A 劈到 +0.7A）→ `0.36~0.50` 停 → `0.50~0.86` 慢回抽回 −0.3A → 停；摆幅 `A=WD_SAW_AMP=0.34em` 独立于字高，首尾 4%/8% 包络收掉接前后锁位，末轮结束正好锯到字底。**坑**：最初把回抽幅度定义为「单轮净行程的 30%」→ 24px 字分 6 轮后每轮只有 ~2px、回抽 0.6px 肉眼不可见；改为绝对摆幅（em）叠加在当前进度上才看得出「来回」。
+- **常量**（`ST_GAP` 行之后）：`WD_SKEW=-9`、`WD_PADL=0.60`、`WD_PADR=0.24`、`WD_HIT=0.11`、`WD_OVER=0.20`、`WD_PRE=0.035`、`WD_LIFT=0.09`、`WD_LONG_MULT=1.6`、`WD_LONG_MIN=0.55`、`WD_LONG_ABS=1.2`、`WD_SAW_P=0.40`、`WD_SAW_AMP=0.34`、`WD_SAW_CUT=0.36`、`WD_SAW_HOLD=0.50`、`WD_SAW_BACK=0.86`。
+- **接入点**：CSS 主块（stretch 之后、filmgate 之前）含 `.wd-line/.wd-ch/.wd-glyph/.wd-glyph.wd-en/.wd-sp/.wd-slab` 与 `#asmDissolve/#asmEggLayer` 克隆样式；`asmBuildWedge/asmPaintWedge`；`asmShouldWhip` 加 wedge；`asmClear` bbox 加 `.wd-line`、克隆加 `.wd-line, .wd-slab`、writing-mode 固化加 `wd-line`；彩蛋改色跳过加 wedge；build/paint 分派；重新加回 `ASM_DEV_LOCK='wedge'` 调试锁（未入池）。
+- **验证**（无头 Edge 1440×900；「夜风掠过霓虹街角」starts 10/12.4/13.1/13.6/14.0/14.5/15.0/15.4，t1=16）：长音「夜」d=2.4→N=6，yc 10.00 `358.3`→10.13 `367.7`→10.20 停→10.35 `360.3`→10.55 `372.1`→10.75 `364.6`→10.95 `376.4`（每轮净进≈2.4px、摆幅≈7px）；短字「风」12.40 `382.0`→12.45 `410.4`（峰=406+4.4）→12.53 锁 `406.0`；副歌括号 8 字、末字按「(」开口计时不再误判长音；单字「雨」2s→L5；英文 `dance tonight` Impact 侧躺 dance 3.5s→L9 / tonight 2.5s→L6；回拖 22.2→26.5→22.2 复原 `517.9/540.7/517.9`；彩蛋留屏保留 `.wd-line/.wd-slab`（含底色与 transform）；多场景 `err=[]`；`node --check`、`./build.sh` 通过。
+- **状态**：`ASM_DEV_LOCK='wedge'` 调试锁定，未入池；预览 `wedge-preview/01-covered.png ~ 10-chorus-cut.png`（工作区，未进 git）。待绪实机看手感，可调 `WD_SKEW/WD_PADL/WD_HIT/WD_OVER/WD_LONG_ABS/WD_SAW_P/WD_SAW_AMP` 等。
+
+### 三十·补一、改版「甲」：前摇开槽 + 慢吐字（2027-01-01，替换初版「字在条下被劈露」）
+
+- **讨论路径**：结合空心字体 → 绪提「从顶往下锯、未锯到实心、锯到在色带内空心、交接无级」→ 又提「锯子先伸出去、然后慢慢吐出词」→ 试做甲：**未吐 = 槽带里的空心模子，吐字 = 刀口退开后露出实心并从刀口挤出**。初版的短字棘轮 / 长字锯齿慢锯节奏原样保留，只换「未吐/已吐」的视觉状态。
+- **两层字 + 槽带**：实心层 `.wd-line`（z10，主色 a）+ 空心模子层 `.wd-line.wd-mold`（z12，同字同字体透明填充 + `-webkit-text-stroke: WD_STROKE=0.05em 主色 a`，逐字 rect 与实心层零偏差，克隆/甩镜同时保留）；槽带 `.wd-slab`（z11，第二主色 b）包进裁框 `.wd-saw`（overflow hidden，上下沿包住整列），色带只出现在句子这一截里；刀口 = 槽带上缘（仍 `WD_SKEW=-9°`、左伸 `WD_PADL=0.60em` 刀刃）。未吐出的字被槽带盖住实心、只剩模子描边 = 色块上的空心字；刀口退开后实心露出。
+- **时序坑（关键）**：Swift 换句判定 `line.time <= matchedPos + 0.05`，新句只在 `t0−0.05s` 才推到前端；在 `t0` 之前放 0.4s 的「刀口先扫到列底再弹回」前摇在真机看不到（headless 直接 render 单句才看得到）。因此入场「先伸出去」改为**探刀** `.wd-probe`：主色 a 斜条（与槽带同宽同斜角，高 `WD_PROBE_H=0.50em`，在裁框内、槽带之上模子层之下），`ps = t0 − WD_PRE_LEAD(0.05)` 起算，`WD_PROBE=0.34s` 内下探（占 `WD_PROBE_DOWN=0.55`，easeOutCubic 到 `wdProbeEnd = 末字底 − 0.10fs`）再 smoothstep 回位，窗口外 `display:none` 不写样式；吐字仍严格踩字头。
+- **吐出挤出（两层 glyph 同做 `scaleY`，`transform-origin:50% 0`，缓存不变不写）**：字头前 `sq` 秒（前一字的预抽窗口；首字用 `WD_PRE`）内 1 → `WD_EXT=0.60` 连续预压（smoothstep，消除咬入瞬间 1→0.6 的跳变）；切开中（短字 `hit` 内 / 长字 `sawSpan` 内）按刀口位置 `e=(yc−top)/(bot−top)`（clamp 0~1.2）从 `WD_EXT` 撑满到 1，过冲 ≤1.08 由刀口棘轮过冲直接带出；锯齿往复时字形同步轻微伸缩。收尾条件：短字 `eta≥hit` / 长字 `eta≥sawSpan` 即复位，避免末段预抽时被拉缩。
+- **末字边界**：末字 `to = 字底 + edgeDrop + 2`（`edgeDrop=|	an|·cutX`，让刀口连同左端刀刃一起退过字底，句末槽带归零、不残留色块）。
+- **新增常量**（`WD_SKEW` 之前）：`WD_PRE_LEAD=0.05`、`WD_PROBE=0.34`、`WD_PROBE_DOWN=0.55`、`WD_PROBE_H=0.50`、`WD_EXT=0.60`、`WD_STROKE=0.05`。
+- **接入点变更**：克隆选择器 `.wd-slab` → `.wd-saw`（探刀在裁框里随裁框一起 clone）；CSS 加 `.wd-line.wd-mold`（z12、glyph 透明填充，克隆层同步）、`.wd-glyph{transform-origin:50% 0%}`、`.wd-saw`、`.wd-probe`（display none）；`asmBuildWedge` 建两条 line + 裁框 + 槽带 + 探刀；`asmPaintWedge` 去掉 t0 前刀口前摇分支（`cur<0 → yc=wdTop0`），加探刀与挤出循环。
+- **验证**（1440×900）：实心/模子各 8 字、逐字 rect 差 `[0,0,0,0]`、z 10/12/11、裁框 41×186 overflow hidden；探刀 9.94 隐藏 → 9.96 `385.3` → 10.00 `466.0` → 10.12 `535.7`（底 535.8）→ 10.20 `470.3` → 10.28 `360.5` → 10.30 隐藏；「夜」挤出 9.98 `0.843` → 10.00 `0.600` → 10.14 `0.705` → 11.00 `0.857` → 12.39 复位；「风」预压 `0.679` → 切开 `0.818` → 过冲 `1.080` → 锁 `406.0`；英文 `dance tonight` 两层 Impact 对齐 0、11.0 `0.759`；副歌括号 8 字正确；2 字/单字/11 字无 wt 正常；回拖状态完全复原；彩蛋克隆保留 `.wd-line`×2 / `.wd-mold` / `.wd-saw`(overflow hidden z11) / `.wd-slab`（底色+transform）/ 模子描边；`err=[]`；`node --check`、`./build.sh` 通过。
+- **状态（2027-01-01）**：`ASM_DEV_LOCK='wedge'` 调试锁定、未入池；预览 `wedge-preview-jia/`（工作区，未进 git）。待绪实机看手感：可调 `WD_PROBE / WD_PROBE_DOWN / WD_PROBE_H / WD_EXT / WD_STROKE` 等。
+
+### 三十·补二、锯子改「两块四边形」+ 字不做形变（2027-01-01，替换宽槽带 + 挤出字形）
+
+- **问题与决策**：绪认为宽槽带像一块平涂色板、锯子本身简陋；左翼/刀脊/齿等细节方案被否，绪直接给出结构：**两个四边形**——槽带收窄到与字列左右只多 2pt，另一个右侧与带子左缘对齐、向左伸出、上沿始终比刀口低一截；颜色用**白/黑**（构成主义三色），层永远在锯子下方，按主题色明暗定（浅色系用白）。另：字跟着锯头上下颠「喧宾夺主」→ 去掉字形形变。
+- **结构**：`.wd-slab` 变刚体容器（每帧只写它一个 transform），子元素 `.wd-wing`（先 append、压在下面）+ `.wd-band`（第二主色 b、压在上面）。几何：`side=fs·WD_SIDE=0.12em`（fs22→2.65px≈2pt）、`bandW=lw+2·side`、`wingW=fs·WD_WING=0.46em`（12.1px；元素宽 = wingW+2，右缘多伸 2px 藏进带子下免斜边亚像素缝）、`WD_STEP=0.26em`（翼上沿比刀口恒定低 5.7px）；`wrapX=bandX-wingW`、`wrapW=wingW+bandW`、`cutX` 以裁框左缘为原点；斜率不变 `WD_SKEW=-9°`。末字退让 `edgeDrop=|tan|·bandW/2` 重算；`wrapTop` 仍按 `edgeRise=|tan|·(wrapW-cutX)` 留头。
+- **左翼颜色**：`WD_LUM=0.5`，取**主色 a** 的 sRGB 相对亮度（线性化后 0.2126/0.7152/0.0722 加权）：≥0.5 → `#FFFFFF`（浅色系用白），否则 `#000000`。三色限色 = 主色字 + 第二色带 + 黑白印版。
+- **探刀**：收窄到槽带同宽，`left=wingW`、宽 `bandW`；因自有局部坐标中心变为 `bandW/2`，新增 `wdProbeCx=bandW/2` 用于 `pty=pt−wrapTop−wdProbeCx·tan`，与刀口对齐。
+- **去字形形变**：删除 paint 中整段 glyph `scaleY`（预抽预压、按刀口位置 `e` 撑满、过冲）与 `WD_EXT` 常量；`wdItems/timed` 去掉 glyph/mglyph/st/top/bot 字段；`.wd-glyph` 的 `transform-origin` 留着但不再用。字只靠刀口退开由「空心描边」变「实心」。
+- **验证**（1440×900）：bandW 27.3（lw 22，side 2.65）、wingW 12.1、rig 子序 wing→band；主色 #E63946→黑翼、#FFD166→白翼；逐字 rect 对齐差 0；长音/短字过冲全程 glyph transform 为空；探刀宽=bandW；回拖复原；彩蛋克隆保留 wing/band 底色与定位、rig transform、saw overflow/z11、模子描边；`err=[]`；`node --check`、`./build.sh` 通过。预览 `wedge-preview-quads/01-band-wing-black.png ~ 07-light-white-wing.png`。
+- **状态**：仍 `ASM_DEV_LOCK='wedge'` 调试锁定、未入池。
+
+### 三十·补三、收尾两拍：停靠 + 收刀（2027-01-01，替换「框底齐列底吃掉」）
+
+- **问题**：原裁框底 = `末字字底+2`，末字一吐完槽带/左翼就整块滑出框外，收尾没有落定拍，也看不出「下到哪里」。绪在 A 底座留尾 / B 整把坠出屏外 / C 刀走垫留 里定 **A+C 结合**：先停靠（双色底座压住字脚），再收刀（槽带尾巴滑出裁框，只留黑白翼垫块）。
+- **几何**：`wrapBot = 末字字底 + fs·WD_TAIL`（`WD_TAIL=1.50em`≈33px）。整句期间槽带+左翼下缘都齐在这条地线；句首开槽时字列下就已垫出一截。`wdProbeEnd = wrapBot − fs·WD_PROBE_H − 2`（探刀探到槽底再弹回）。末字 `to` 不变（`字底+edgeDrop+2`），底座高 = 终态翼垫 + 停在字脚下的槽带尾巴。
+- **节奏**（纯 p 函数）：`lockT = s + (long ? sawSpan : hit)`（落定时刻，存入 `wdItems`）→ 驻留 `WD_DWELL=0.09s` → `u=clamp((p−lockT−DWELL)/WD_EXIT)`，`exitAdv=(wrapBot+edgeRise−to)·u²`（`WD_EXIT=0.17s`，ease-in 加速出框），`yc=to+exitAdv`。左翼留在刚体里反向补位 `translate(0, −exitAdv)`（局部 y 平移在 skewY 下仍是纯竖直），屏幕上停在落定位置不动，被 `wrapBot` 裁出约 `WD_TAIL−0.62em` 高的垫块；全程仍只有一个刚体 transform + 翼一个反补 transform（都缓存字符串，只在变时写）。回拖到驻留前自动复原（`exitAdv=0`、翼回 `translate(0px,0px)`）。
+- **克隆层**：`.wd-saw` 整棵 clone，翼的内联反补 transform 自动带过去（跨模板甩镜/彩蛋留屏都保留）。
+- **验证**（1440×900，同示例句）：saw 底 571；停靠 15.52~15.60 `slab 191.81 / wing 0 / wingT 549.7`；退场 15.64→15.80 wing −1.72/−6.87/−18.13/−31 且 wingT 恒 549.7；16.3 终态 slab 222.81 / wing −31；回拖 16.3→15.62 wing −0.43；浅色主色白翼白垫、长末字、单字、副歌、探刀均正常；克隆层 wing `translate(0px,-31px)`、band 底色、slab transform、模子描边保留；`err=[]`；`node --check`。预览 `wedge-preview-quads/08-hybrid-end-strip.png`、`09-hybrid-states.png`。
+- **状态**：2027-01-01 定稿——实机确认收尾参数合适；删 `ASM_DEV_LOCK='wedge'` 与 `pickAsmTemplate` 调试锁分支，`ASM_POOL.chorus` 追加 `'wedge'`（14 项），主歌池不含；不做专属彩蛋（通用留屏彩蛋照常可用、改色跳过保留）。抽样：副歌 56 句=4 轮×14 模板、每轮恰 1 次 wedge；主歌 27 句=9 模板各 3 次无 wedge。甩镜（whip）表现另议。
+
+---
+
+## 三十一、重复句专用处理「定格回声 · 同模板原地重播」（2027-01-01）
+
+- **问题**：相邻两句歌词原文完全相同（副歌复读常见）此前没有统一处理：hollow 模板自带一份白色描边回声字；kwwall / flingcard 走特殊分支保持同一模板原地重播；其余模板照常随机抽模板，同一句可能抽到完全不同版式，重复读不出来。另外 kwwall / flingcard 分支判的是 `asmPrevTemplate`（Tₙ₋₂）而不是 `asmTemplate`（Tₙ₋₁），存在「粘模板」误判；强制重播也不更新洗牌袋 / `lastAsmTemplate / sameRun`。
+- **方案选择**：A 定格回声重播（选中）/ B 换新模板 + 只留旧句残影 / C 专属复读模板。选 A：同一版式再来一次最直接表达「同一句话又说了一遍」，且零模板适配（回声垫只克隆上一句成品）；B 读感弱且与彩蛋留屏抢层；C 需整套新模板且倒数第二句被强制切走。
+- **判定**：`echoLine = curText!=='' && curText===lastCurText && idx>=0 && prevIdx>=0 && idx!==prevIdx`（排除切排版/同句重渲染 re-render 造成的假重复）。
+- **分流**（render 的 assemble 分支，每句都会先 `asmEchoMode=false`）：
+  - `kwwall` / `flingcard`：保持原特例（判 `asmTemplate`，修复旧判 `asmPrevTemplate` 的错位）——同模板原地重播，不叠回声层；
+  - 其余模板：`setAsmTemplate(上一句模板)`（不重抽、`asmPrevTemplate` 对齐、`asmWhipBetween=false`），`sameRun/lastAsmTemplate` 照常记账，`asmEchoMode=true` → 不走甩镜、不抽彩蛋。
+- **新层**：`#asmEchoLayer`（fixed inset:0 z-index:6，低于正文 #asm(7)），每组回声包一个 `.asm-echo-grp`（absolute inset:0，整体 transform + opacity）。CSS 侧把原有含 `#asmEggLayer` 的克隆选择器全部加平行别名 `#asmEchoLayer`（与彩蛋留屏同套模板克隆基础样式）；`hollow` 专属 `.echo`（CSS + asmBuild 段）删除，统一走回声层。
+- **回声生成**（`asmEchoPush`，asmClear 的 echo 分支调用）：
+  - 克隆选择器与甩镜同套（`.aw, .note, .kwback, .kwcard-line, .kwcard-card, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line, .sp-line, .st-line, .st-lead, .st-bgnote, .wd-line, .wd-saw`）；剔除 `fg-leak` 与 glitch 临时分身 `.gdup`；流式竖排容器/旁注/关键词大字内联固化 writing-mode；克隆内所有元素 `animation:none; transition:none`（静止的上一版印张）。
+  - 起步与滑出：组先以当前主列位 `(0,0)`、opacity 1 挂在层上（与旧句位置对齐，避免瞬间跳位），下一帧起 `ECHO_SLIDE=0.32s cubic-bezier(.25,.6,.3,1)` 滑到 `(-ECHO_DX, +ECHO_DY)` 并淡到 `ECHO_OP`。`ECHO_DX=1.15em`、`ECHO_DY=0.85em`（fs22 → -25.3px / +18.7px）。
+  - 阶梯叠（三连及以上）：旧一级组再滑到 `(-2·DX, +2·DY)` 并淡到 `ECHO_OP_OLD=0.10`；最多 `ECHO_MAX=2` 组，超出移除最老；新的 push 会清掉不在册的淡出残留。
+- **清场**：任何非回声换句（asmClear 开头，早于甩镜/模板消散/硬切分支）`asmEchoClear(false)`：0.22s 淡出、260ms 后移除；`asmWipe` 立即清空并复位 `asmEchoMode`。回声句换句时 `asmClear` 还会清 egg 层、复位 `asmEggActive/asmEggMode/asmEggDir/asmLastPhase`、清空 `asmDissolveRoot`、清 `asmWhipTimer`。
+- **常量**：`ECHO_OP=0.25`、`ECHO_OP_OLD=0.10`、`ECHO_DX=1.15`、`ECHO_DY=0.85`、`ECHO_SLIDE=0.32`、`ECHO_MAX=2`。
+- **验证**（无头 Edge 1440×900）：池内 15 个模板（除 kwwall/flingcard）逐一回声——1 组、op 0.25、位移 (-25.3,18.7)，克隆元素列表正确，`err=[]`；独立页面克隆归位（opacity 1 / translate 0）与原句终态像素对比差异 0.00%~0.51%（抗锯齿为主，kwglow 0；duotone 经 computed 对比仅容器默认色与恒等 transform 差异）；三连/四连 组上限 2、旧组 op 0.10 (-50.6,37.4)；不同句（hollow 模板消散 / wedge 同模板甩镜）回声均清掉且甩镜正常；kwwall 特例保持、`n-2=kwwall / n-1=hollow / n 重复 hollow` 走 hollow 回声（修复粘模板）；彩蛋残留态进回声被清理；切 reveal→assemble 清场；`node --check`、`./build.sh` 通过。
+- **状态**：已实现并实机待确认；非重复句路径、甩镜缓动（`.42,0,.58,1`）与随机池不受影响。

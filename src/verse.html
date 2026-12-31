@@ -471,16 +471,6 @@ body[data-asm-template="glitch"] #asm .note.gfrag{
   opacity:.4;}
 /* 正文词层：盖在旁注之上 */
 #asm .aw{z-index:1;}
-/* 相邻重复回声：与上一句相同的歌词，在正文列左侧、稍往下偏一行生成一份
-   白色淡化的空心字（白描边 + 透明填充 + 低透明度）。竖排，静态显示，不参与平飞/灌入。 */
-#asm .echo{position:absolute;left:0;top:0;
-  font-family:"PingFang SC","Helvetica Neue","Hiragino Sans GB","STHeiti",sans-serif;
-  font-size:calc(var(--fs,22px)*0.9);letter-spacing:.02em;line-height:1.2;
-  writing-mode:vertical-rl;text-orientation:mixed;
-  -webkit-text-stroke:1px rgba(255,255,255,.55);
-  -webkit-text-fill-color:transparent;color:transparent;
-  opacity:.5;text-shadow:none;
-  white-space:nowrap;z-index:0;}
 /* 正在聚拢的那一个：亮一点，给个短暂的光圈，落地即收 */
 #asm .aw.hot{text-shadow:0 0 .20em var(--awglow, var(--glow,rgba(255,255,255,.5))),
   0 0 .48em var(--awglow, var(--glow,rgba(255,255,255,.5)));}
@@ -732,18 +722,35 @@ body[data-asm-template="kwcard"] #kwNoteLayer{
   100%{opacity:0}
 }
 #asmEggLayer{position:fixed;inset:0;pointer-events:none;z-index:6;}
+/* 回声层（重复歌词专用）：重复句出现时，把上一句成品定格克隆到这里，左移下沉当淡影垫在
+   屏上，新句在右缘原列位重演同一模板。z-index 6 与彩蛋留屏层同档、低于正文 #asm(7)。
+   各模板克隆元素的基础样式由下面与 #asmEggLayer 平行的别名规则覆盖（与彩蛋留屏同套）。 */
+#asmEchoLayer{position:fixed;inset:0;pointer-events:none;z-index:6;}
+#asmEchoLayer .asm-echo-grp{position:absolute;inset:0;pointer-events:none;will-change:transform,opacity;}
 #asmEggLayer .aw, #asmEggLayer .note, #asmEggLayer .kwback,
-#asmEggLayer .kwcard-line, #asmEggLayer .hollowline-line, #asmEggLayer .flowline, #asmEggLayer .duo-line{transition:opacity .6s ease;}
+#asmEggLayer .kwcard-line, #asmEggLayer .hollowline-line, #asmEggLayer .flowline, #asmEggLayer .duo-line,
+#asmEchoLayer .aw,
+#asmEchoLayer .note,
+#asmEchoLayer .kwback,
+#asmEchoLayer .kwcard-line,
+#asmEchoLayer .hollowline-line,
+#asmEchoLayer .flowline,
+#asmEchoLayer .duo-line
+{transition:opacity .6s ease;}
 /* 彩蛋留屏句从消散层搬进 egg 层后，脱离 #asm/#asmDissolve 作用域，失去 .aw 的
    position:absolute 等基础样式会退化成 inline 元素、乱位或横过来。这里补齐与消散层
    一致的基础定位/字体，让留屏句保持原列位姿态（writing-mode 已在 clone 时内联固化）。 */
-#asmEggLayer .aw{
+#asmEggLayer .aw,
+#asmEchoLayer .aw
+{
   position:absolute;left:0;top:0;white-space:nowrap;
   font-family:"PingFang SC","Helvetica Neue","Hiragino Sans GB","STHeiti",sans-serif;
   font-size:var(--fs,22px);letter-spacing:.08em;line-height:1.15;
   color:var(--awc1, var(--c1,#fff));
   transform-origin:50% 50%;will-change:transform,opacity;}
-#asmEggLayer .note{
+#asmEggLayer .note,
+#asmEchoLayer .note
+{
   position:absolute;left:0;top:0;white-space:nowrap;
   font-family:"PingFang SC","Heiti SC","STHeiti",sans-serif;
   font-size:calc(var(--fs,22px)*1.1);letter-spacing:.06em;line-height:1.2;
@@ -752,13 +759,20 @@ body[data-asm-template="kwcard"] #kwNoteLayer{
 /* kwback 残留句（彩蛋留屏）：竖排与缩放锚点（top center）都挂在 #asm .kwback 作用域上，
    搬进 egg 层后整段失效 —— 关键词会横过来、scale(1,1.6) 还会改绕中心缩放往上顶。
    这里按 base 规则补齐竖排 / 锚点 / 呼吸动画，让留屏的关键词保持原姿态。 */
-#asmEggLayer .kwback{position:absolute;left:0;top:0;white-space:nowrap;
+#asmEggLayer .kwback,
+#asmEchoLayer .kwback
+{position:absolute;left:0;top:0;white-space:nowrap;
   writing-mode:vertical-rl;text-orientation:mixed;
   transform-origin:50% 0%;will-change:transform,opacity;
   animation:kwback-breathe 3.2s ease-in-out infinite;}
 /* 流式竖排容器（kwcard-line / hollowline-line）：writing-mode 已在 clone 时内联固化，
    这里补定位/字体基础，避免搬进 egg 层后退化成 inline 元素、乱位或横过来。 */
-#asmEggLayer .kwcard-line, #asmEggLayer .hollowline-line, #asmEggLayer .flowline, #asmEggLayer .duo-line{
+#asmEggLayer .kwcard-line, #asmEggLayer .hollowline-line, #asmEggLayer .flowline, #asmEggLayer .duo-line,
+#asmEchoLayer .kwcard-line,
+#asmEchoLayer .hollowline-line,
+#asmEchoLayer .flowline,
+#asmEchoLayer .duo-line
+{
   position:absolute;left:0;top:0;white-space:nowrap;
   font-family:"PingFang SC","Helvetica Neue","Hiragino Sans GB","STHeiti",sans-serif;
   font-size:var(--fs,22px);letter-spacing:.08em;line-height:1.15;
@@ -775,20 +789,28 @@ body[data-asm-template="kwcard"] #kwNoteLayer{
   font-family:"PingFang SC","Helvetica Neue","Hiragino Sans GB","STHeiti",sans-serif;
   font-size:var(--fs,22px);letter-spacing:.08em;line-height:1.15;
   color:var(--awc1, var(--c1,#fff));text-shadow:none;pointer-events:none;}
-#asmDissolve .hollowline-line .hl, #asmEggLayer .hollowline-line .hl{
+#asmDissolve .hollowline-line .hl, #asmEggLayer .hollowline-line .hl,
+#asmEchoLayer .hollowline-line .hl
+{
   position:relative;display:inline-block;
   -webkit-text-stroke:0 !important;color:transparent !important;
   -webkit-text-fill-color:transparent !important;}
-#asmDissolve .hollowline-line .hl .hl-fill, #asmEggLayer .hollowline-line .hl .hl-fill{
+#asmDissolve .hollowline-line .hl .hl-fill, #asmEggLayer .hollowline-line .hl .hl-fill,
+#asmEchoLayer .hollowline-line .hl .hl-fill
+{
   position:absolute;left:0;top:0;white-space:nowrap;
   -webkit-text-stroke:0 !important;
   background-image:none !important;
   -webkit-background-clip:border-box !important;background-clip:border-box !important;
   -webkit-text-fill-color:#fff !important;color:#fff !important;
   transform:translateY(var(--dy,-0.2em));}
-#asmDissolve .hollowline-line .hl.hl-pre .hl-fill, #asmEggLayer .hollowline-line .hl.hl-pre .hl-fill{
+#asmDissolve .hollowline-line .hl.hl-pre .hl-fill, #asmEggLayer .hollowline-line .hl.hl-pre .hl-fill,
+#asmEchoLayer .hollowline-line .hl.hl-pre .hl-fill
+{
   -webkit-text-fill-color:#000 !important;color:#000 !important;}
-#asmDissolve .hollowline-line .hl.hl-kw .hl-fill, #asmEggLayer .hollowline-line .hl.hl-kw .hl-fill{
+#asmDissolve .hollowline-line .hl.hl-kw .hl-fill, #asmEggLayer .hollowline-line .hl.hl-kw .hl-fill,
+#asmEchoLayer .hollowline-line .hl.hl-kw .hl-fill
+{
   -webkit-text-fill-color:var(--awc1, var(--c1,#fff)) !important;color:var(--awc1, var(--c1,#fff)) !important;}
 #asmDissolve .kwback{transition:opacity .7s ease,filter .7s ease;}
 #asmDissolve .kwback.dissolve{opacity:0;filter:blur(18px);}
@@ -1199,7 +1221,9 @@ body[data-asm-template="flingcard"] .flc-zoom-line .fl.flc-cn{
   -webkit-text-fill-color:transparent;}
 body[data-flc-zoom="1"][data-asm-template="flingcard"] #asm .flowline{opacity:0 !important;}
 /* 甩镜 clone 到消散层/彩蛋层后的基础样式（脱离 #asm 作用域时保持竖排与配色） */
-#asmDissolve .flowline, #asmEggLayer .flowline{
+#asmDissolve .flowline, #asmEggLayer .flowline,
+#asmEchoLayer .flowline
+{
   position:absolute;left:0;top:0;white-space:nowrap;
   font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
   font-size:var(--fs,22px);font-weight:600;letter-spacing:.08em;line-height:1.15;
@@ -1207,10 +1231,16 @@ body[data-flc-zoom="1"][data-asm-template="flingcard"] #asm .flowline{opacity:0 
 /* position:relative 必须补上与正文一致：.fl 内挂了 position:absolute;inset:0 的
    .flc-wcard / .flc-gcopy；clone 到消散层/彩蛋层若退成 static，它们的包含块会变成
    整句 .flowline，甩镜瞬间被拉长成整句大小（方块拉长）。 */
-#asmDissolve .flowline .fl, #asmEggLayer .flowline .fl{position:relative;display:inline-block;opacity:.26;
+#asmDissolve .flowline .fl, #asmEggLayer .flowline .fl,
+#asmEchoLayer .flowline .fl
+{position:relative;display:inline-block;opacity:.26;
   color:var(--awc1, var(--c1,#fff));}
-#asmDissolve .flowline .fl.flc-cn, #asmEggLayer .flowline .fl.flc-cn{-webkit-text-fill-color:transparent;}
-#asmDissolve .flowline .fl.fl-lit, #asmEggLayer .flowline .fl.fl-lit{opacity:1;}
+#asmDissolve .flowline .fl.flc-cn, #asmEggLayer .flowline .fl.flc-cn,
+#asmEchoLayer .flowline .fl.flc-cn
+{-webkit-text-fill-color:transparent;}
+#asmDissolve .flowline .fl.fl-lit, #asmEggLayer .flowline .fl.fl-lit,
+#asmEchoLayer .flowline .fl.fl-lit
+{opacity:1;}
 /* ==========================================================================
    聚集·动作模板「两色对撞」（内部标识 duotone）—— 独立基础排版
    —— 整句放进 .duo-line 竖排流式容器（独立 class，不依赖 flowline/.fl/.aw），
@@ -1243,19 +1273,29 @@ body[data-flc-zoom="1"][data-asm-template="flingcard"] #asm .flowline{opacity:0 
   100%{transform:scale(1);}}
 /* 甩镜 clone 到消散层/彩蛋层后的基础样式（脱离 #asm 作用域时保持竖排、字体与字章形态；
    色章状态随 .duo-lit 一起被克隆，回弹动画在残留层不再重播） */
-#asmDissolve .duo-line, #asmEggLayer .duo-line{
+#asmDissolve .duo-line, #asmEggLayer .duo-line,
+#asmEchoLayer .duo-line
+{
   position:absolute;left:0;top:0;white-space:nowrap;
   font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
   font-size:var(--fs,22px);font-weight:600;letter-spacing:.08em;line-height:1.15;
   pointer-events:none;}
-#asmDissolve .duo-line .duo-ch, #asmEggLayer .duo-line .duo-ch{display:inline-block;font-weight:600;
+#asmDissolve .duo-line .duo-ch, #asmEggLayer .duo-line .duo-ch,
+#asmEchoLayer .duo-line .duo-ch
+{display:inline-block;font-weight:600;
   color:var(--dg,rgba(255,255,255,.30));
   background:transparent;border-radius:.10em;padding:.04em .12em;margin:.05em 0;
   -webkit-text-stroke:.55px var(--ds,var(--dc,currentColor));}
-#asmDissolve .duo-line .duo-ch.duo-wd, #asmEggLayer .duo-line .duo-ch.duo-wd{font-weight:700;letter-spacing:0;}
-#asmDissolve .duo-line .duo-ch.duo-sp, #asmEggLayer .duo-line .duo-ch.duo-sp{
+#asmDissolve .duo-line .duo-ch.duo-wd, #asmEggLayer .duo-line .duo-ch.duo-wd,
+#asmEchoLayer .duo-line .duo-ch.duo-wd
+{font-weight:700;letter-spacing:0;}
+#asmDissolve .duo-line .duo-ch.duo-sp, #asmEggLayer .duo-line .duo-ch.duo-sp,
+#asmEchoLayer .duo-line .duo-ch.duo-sp
+{
   letter-spacing:0;color:transparent;background:transparent;-webkit-text-stroke:0;padding:0;margin:0;border-radius:0;}
-#asmDissolve .duo-line .duo-ch.duo-lit, #asmEggLayer .duo-line .duo-ch.duo-lit{
+#asmDissolve .duo-line .duo-ch.duo-lit, #asmEggLayer .duo-line .duo-ch.duo-lit,
+#asmEchoLayer .duo-line .duo-ch.duo-lit
+{
   background:var(--dc,currentColor);color:var(--di,#fff);
   -webkit-text-stroke-color:transparent;animation:none;}
 /* ==========================================================================
@@ -1279,14 +1319,22 @@ body[data-flc-zoom="1"][data-asm-template="flingcard"] #asm .flowline{opacity:0 
 #asm .og-line .og-ch.og-sp{letter-spacing:0;color:transparent;text-shadow:none;transform:none;}
 /* 甩镜 clone 到消散层/彩蛋层后的基础样式（脱离 #asm 作用域时保持竖排与字块形态；
    色散片的 color / text-shadow 已随 clone 内联保留） */
-#asmDissolve .og-line, #asmEggLayer .og-line{
+#asmDissolve .og-line, #asmEggLayer .og-line,
+#asmEchoLayer .og-line
+{
   position:absolute;left:0;top:0;white-space:nowrap;
   font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
   font-size:var(--fs,22px);font-weight:600;letter-spacing:.08em;line-height:1.15;
   pointer-events:none;}
-#asmDissolve .og-line .og-ch, #asmEggLayer .og-line .og-ch{display:inline-block;font-weight:600;}
-#asmDissolve .og-line .og-ch.og-wd, #asmEggLayer .og-line .og-ch.og-wd{font-weight:700;letter-spacing:0;}
-#asmDissolve .og-line .og-ch.og-sp, #asmEggLayer .og-line .og-ch.og-sp{letter-spacing:0;color:transparent;text-shadow:none;}
+#asmDissolve .og-line .og-ch, #asmEggLayer .og-line .og-ch,
+#asmEchoLayer .og-line .og-ch
+{display:inline-block;font-weight:600;}
+#asmDissolve .og-line .og-ch.og-wd, #asmEggLayer .og-line .og-ch.og-wd,
+#asmEchoLayer .og-line .og-ch.og-wd
+{font-weight:700;letter-spacing:0;}
+#asmDissolve .og-line .og-ch.og-sp, #asmEggLayer .og-line .og-ch.og-sp,
+#asmEchoLayer .og-line .og-ch.og-sp
+{letter-spacing:0;color:transparent;text-shadow:none;}
 /* ==========================================================================
    聚集·动作模板「滚轮停字」（内部标识 odometer）—— 独立基础排版
    —— 整句放进 .od-line 竖排流式容器（列位同正文列：贴右缘字列中心线、垂直居中）。
@@ -1300,31 +1348,47 @@ body[data-flc-zoom="1"][data-asm-template="flingcard"] #asm .flowline{opacity:0 
       全部由 asmPaintOdometer 按播放位置逐帧驱动（transform / color），
       暂停冻住、回拖自动回到隐藏态；入场（换句滑入 / 旧句甩出）全交给甩镜。
    ========================================================================== */
-#asm .od-line, #asmDissolve .od-line, #asmEggLayer .od-line{
+#asm .od-line, #asmDissolve .od-line, #asmEggLayer .od-line,
+#asmEchoLayer .od-line
+{
   position:absolute;left:0;top:0;white-space:nowrap;
   writing-mode:vertical-rl;text-orientation:mixed;
   font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
   font-size:var(--fs,22px);font-weight:600;letter-spacing:.08em;line-height:1.15;
   pointer-events:none;}
 #asm .od-line{z-index:10;}
-#asm .od-line .od-ch, #asmDissolve .od-line .od-ch, #asmEggLayer .od-line .od-ch{
+#asm .od-line .od-ch, #asmDissolve .od-line .od-ch, #asmEggLayer .od-line .od-ch,
+#asmEchoLayer .od-line .od-ch
+{
   position:relative;display:inline-block;overflow:hidden;vertical-align:top;
   height:1.15em;width:1.25em;margin:.05em 0;font-weight:600;}
-#asm .od-line .od-ch.od-wd, #asmDissolve .od-line .od-ch.od-wd, #asmEggLayer .od-line .od-ch.od-wd{
+#asm .od-line .od-ch.od-wd, #asmDissolve .od-line .od-ch.od-wd, #asmEggLayer .od-line .od-ch.od-wd,
+#asmEchoLayer .od-line .od-ch.od-wd
+{
   font-weight:700;letter-spacing:0;}
-#asm .od-line .od-sp, #asmDissolve .od-line .od-sp, #asmEggLayer .od-line .od-sp{
+#asm .od-line .od-sp, #asmDissolve .od-line .od-sp, #asmEggLayer .od-line .od-sp,
+#asmEchoLayer .od-line .od-sp
+{
   display:inline-block;overflow:hidden;vertical-align:top;height:.65em;width:1.25em;
   letter-spacing:0;color:transparent;}
-#asm .od-line .od-reel, #asmDissolve .od-line .od-reel, #asmEggLayer .od-line .od-reel{
+#asm .od-line .od-reel, #asmDissolve .od-line .od-reel, #asmEggLayer .od-line .od-reel,
+#asmEchoLayer .od-line .od-reel
+{
   position:absolute;left:0;top:0;width:100%;display:block;will-change:transform;
   writing-mode:horizontal-tb;}
-#asm .od-line .od-cell, #asmDissolve .od-line .od-cell, #asmEggLayer .od-line .od-cell{
+#asm .od-line .od-cell, #asmDissolve .od-line .od-cell, #asmEggLayer .od-line .od-cell,
+#asmEchoLayer .od-line .od-cell
+{
   display:flex;align-items:center;justify-content:center;
   width:100%;height:1.15em;overflow:visible;white-space:nowrap;}
-#asm .od-line .od-glyph, #asmDissolve .od-line .od-glyph, #asmEggLayer .od-line .od-glyph{
+#asm .od-line .od-glyph, #asmDissolve .od-line .od-glyph, #asmEggLayer .od-line .od-glyph,
+#asmEchoLayer .od-line .od-glyph
+{
   display:inline-block;line-height:1;}
 #asm .od-line .od-cell.od-cw .od-glyph, #asmDissolve .od-line .od-cell.od-cw .od-glyph,
-#asmEggLayer .od-line .od-cell.od-cw .od-glyph{transform:rotate(90deg);line-height:1.05;}
+#asmEggLayer .od-line .od-cell.od-cw .od-glyph,
+#asmEchoLayer .od-line .od-cell.od-cw .od-glyph
+{transform:rotate(90deg);line-height:1.05;}
 /* ==========================================================================
    聚集·动作模板「翻牌立起」（内部标识 flipup · action/flipup）—— 独立基础排版
    —— 整句放进 .fu-line 竖排流式容器（列位同正文列：贴右缘字列中心线、垂直居中）。
@@ -1350,17 +1414,29 @@ body[data-flc-zoom="1"][data-asm-template="flingcard"] #asm .flowline{opacity:0 
 #asm .fu-line .fu-edge{position:absolute;left:50%;bottom:0;z-index:0;
   width:0.86em;height:0.11em;margin-left:-0.43em;border-radius:1px;pointer-events:none;}
 /* 甩镜 clone 到消散层/彩蛋层后的基础样式（保持竖排、牌面结构；翻动 transform/颜色随 clone 内联保留） */
-#asmDissolve .fu-line, #asmEggLayer .fu-line{
+#asmDissolve .fu-line, #asmEggLayer .fu-line,
+#asmEchoLayer .fu-line
+{
   position:absolute;left:0;top:0;white-space:nowrap;
   writing-mode:vertical-rl;text-orientation:mixed;
   font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
   font-size:var(--fs,22px);font-weight:600;letter-spacing:.08em;line-height:1.15;
   pointer-events:none;}
-#asmDissolve .fu-line .fu-ch, #asmEggLayer .fu-line .fu-ch{position:relative;display:inline-block;font-weight:600;}
-#asmDissolve .fu-line .fu-ch.fu-wd, #asmEggLayer .fu-line .fu-ch.fu-wd{font-weight:700;letter-spacing:0;}
-#asmDissolve .fu-line .fu-sp, #asmEggLayer .fu-line .fu-sp{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
-#asmDissolve .fu-line .fu-card, #asmEggLayer .fu-line .fu-card{position:relative;display:inline-block;z-index:1;transform-origin:50% 100%;}
-#asmDissolve .fu-line .fu-edge, #asmEggLayer .fu-line .fu-edge{position:absolute;left:50%;bottom:0;z-index:0;
+#asmDissolve .fu-line .fu-ch, #asmEggLayer .fu-line .fu-ch,
+#asmEchoLayer .fu-line .fu-ch
+{position:relative;display:inline-block;font-weight:600;}
+#asmDissolve .fu-line .fu-ch.fu-wd, #asmEggLayer .fu-line .fu-ch.fu-wd,
+#asmEchoLayer .fu-line .fu-ch.fu-wd
+{font-weight:700;letter-spacing:0;}
+#asmDissolve .fu-line .fu-sp, #asmEggLayer .fu-line .fu-sp,
+#asmEchoLayer .fu-line .fu-sp
+{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
+#asmDissolve .fu-line .fu-card, #asmEggLayer .fu-line .fu-card,
+#asmEchoLayer .fu-line .fu-card
+{position:relative;display:inline-block;z-index:1;transform-origin:50% 100%;}
+#asmDissolve .fu-line .fu-edge, #asmEggLayer .fu-line .fu-edge,
+#asmEchoLayer .fu-line .fu-edge
+{position:absolute;left:50%;bottom:0;z-index:0;
   width:0.86em;height:0.11em;margin-left:-0.43em;border-radius:1px;pointer-events:none;}
 /* ==========================================================================
    聚集·动作模板「翻板下落」（内部标识 flipdown · action/flipdown）—— 独立基础排版
@@ -1396,17 +1472,29 @@ body[data-flc-zoom="1"][data-asm-template="flingcard"] #asm .flowline{opacity:0 
   -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
   -webkit-mask-size:100% 100%;mask-size:100% 100%;}
 /* 甩镜 clone 到消散层/彩蛋层后的基础样式（保持竖排、牌面结构；翻动 transform/颜色随 clone 内联保留） */
-#asmDissolve .fd-line, #asmEggLayer .fd-line{
+#asmDissolve .fd-line, #asmEggLayer .fd-line,
+#asmEchoLayer .fd-line
+{
   position:absolute;left:0;top:0;white-space:nowrap;
   writing-mode:vertical-rl;text-orientation:mixed;
   font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
   font-size:var(--fs,22px);font-weight:600;letter-spacing:.08em;line-height:1.15;
   pointer-events:none;}
-#asmDissolve .fd-line .fd-ch, #asmEggLayer .fd-line .fd-ch{position:relative;display:inline-block;font-weight:600;}
-#asmDissolve .fd-line .fd-ch.fd-wd, #asmEggLayer .fd-line .fd-ch.fd-wd{font-weight:700;letter-spacing:0;}
-#asmDissolve .fd-line .fd-card, #asmEggLayer .fd-line .fd-card{position:relative;display:inline-block;z-index:1;padding:.11em .14em;border-radius:.12em;line-height:1.02;font-weight:800;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:100% 100%;mask-size:100% 100%;transform-origin:50% 0%;}
-#asmDissolve .fd-line .fd-txt, #asmEggLayer .fd-line .fd-txt{visibility:hidden;}
-#asmDissolve .fd-line .fd-rim, #asmEggLayer .fd-line .fd-rim{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;background:currentColor;border-radius:inherit;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:100% 100%;mask-size:100% 100%;}
+#asmDissolve .fd-line .fd-ch, #asmEggLayer .fd-line .fd-ch,
+#asmEchoLayer .fd-line .fd-ch
+{position:relative;display:inline-block;font-weight:600;}
+#asmDissolve .fd-line .fd-ch.fd-wd, #asmEggLayer .fd-line .fd-ch.fd-wd,
+#asmEchoLayer .fd-line .fd-ch.fd-wd
+{font-weight:700;letter-spacing:0;}
+#asmDissolve .fd-line .fd-card, #asmEggLayer .fd-line .fd-card,
+#asmEchoLayer .fd-line .fd-card
+{position:relative;display:inline-block;z-index:1;padding:.11em .14em;border-radius:.12em;line-height:1.02;font-weight:800;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:100% 100%;mask-size:100% 100%;transform-origin:50% 0%;}
+#asmDissolve .fd-line .fd-txt, #asmEggLayer .fd-line .fd-txt,
+#asmEchoLayer .fd-line .fd-txt
+{visibility:hidden;}
+#asmDissolve .fd-line .fd-rim, #asmEggLayer .fd-line .fd-rim,
+#asmEchoLayer .fd-line .fd-rim
+{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;background:currentColor;border-radius:inherit;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:100% 100%;mask-size:100% 100%;}
 /* ==========================================================================
    聚集·动作模板「压缩弹开」（内部标识 squashpop · action/squash-pop · chorus）
    —— 整句放进 .sp-line 竖排流式容器（列位同正文列：贴右缘字列中心线、垂直居中）。
@@ -1428,16 +1516,190 @@ body[data-flc-zoom="1"][data-asm-template="flingcard"] #asm .flowline{opacity:0 
 #asm .sp-line .sp-glyph{display:inline-block;transform-origin:50% 50%;will-change:transform,opacity;}
 #asm .sp-line .sp-sp{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
 /* 甩镜 clone 到消散层/彩蛋层后的基础样式（保持竖排与字形结构；逐词 transform/颜色/透明度随 clone 内联保留） */
-#asmDissolve .sp-line, #asmEggLayer .sp-line{
+#asmDissolve .sp-line, #asmEggLayer .sp-line,
+#asmEchoLayer .sp-line
+{
   position:absolute;left:0;top:0;white-space:nowrap;
   writing-mode:vertical-rl;text-orientation:mixed;
   font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
   font-size:var(--fs,22px);font-weight:600;letter-spacing:.08em;line-height:1.15;
   pointer-events:none;}
-#asmDissolve .sp-line .sp-ch, #asmEggLayer .sp-line .sp-ch{position:relative;display:inline-block;font-weight:600;}
-#asmDissolve .sp-line .sp-ch.sp-wd, #asmEggLayer .sp-line .sp-ch.sp-wd{font-weight:700;letter-spacing:0;}
-#asmDissolve .sp-line .sp-glyph, #asmEggLayer .sp-line .sp-glyph{display:inline-block;transform-origin:50% 50%;}
-#asmDissolve .sp-line .sp-sp, #asmEggLayer .sp-line .sp-sp{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
+#asmDissolve .sp-line .sp-ch, #asmEggLayer .sp-line .sp-ch,
+#asmEchoLayer .sp-line .sp-ch
+{position:relative;display:inline-block;font-weight:600;}
+#asmDissolve .sp-line .sp-ch.sp-wd, #asmEggLayer .sp-line .sp-ch.sp-wd,
+#asmEchoLayer .sp-line .sp-ch.sp-wd
+{font-weight:700;letter-spacing:0;}
+#asmDissolve .sp-line .sp-glyph, #asmEggLayer .sp-line .sp-glyph,
+#asmEchoLayer .sp-line .sp-glyph
+{display:inline-block;transform-origin:50% 50%;}
+#asmDissolve .sp-line .sp-sp, #asmEggLayer .sp-line .sp-sp,
+#asmEchoLayer .sp-line .sp-sp
+{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
+/* ==========================================================================
+   聚集·动作模板「长体先立」（内部标识 stretch · action/stretch · chorus）
+   —— 纯字体排版：不靠颜色/光效，靠「字号层级 + 长体字」把句首做成视觉锚点。
+   —— 不读关键词标记：按句子长度取句首约 1/4（前缀单位数 = round(总单位数/4)；中文一字=1 单位、英文整词=1 单位），
+      从句子里摘出来单独成列 .st-lead 紧贴正文列左侧（不占正文流）：
+      前缀列总高 = 正文列高，每格平分、各自纵向拉伸到该份额，整组「拉长到整句长度」；
+      短句时前缀可能装不下自然长体，则按正文列高平分压短（最低压到自然字号 1×，再低则整列相对正文垂直居中）；超出 ST_STRETCH_MAX 时封顶并居中；整句期间保持拉长、唱到不动作。
+      正文列 .st-line（竖排流式容器，列位同正文列：贴右缘字列中心线、垂直居中）
+      只排剩余正文；每个非空格 token = .st-ch，内含 .st-glyph（字形）。
+      普通词：未唱 opacity 0 且在列右侧偏移 ST_SLIDE（em）；唱到后从右侧向左滑入回正（阻尼弹簧
+      x=D·e^(-λτ)·cos(ωτ)，过零后轻微反向过冲再归零），同时 ST_FADE 秒内淡入显形。
+      字色：正文主色 / 前缀第二主色（两色反向，同 flipdown/halftone）。
+      英文前缀逐字母一格竖堆，字形用 Impact（极粗压缩体，Mac/Win 双系统自带，零新增字体）。
+      副歌（curSection==='chorus'）的括号旁注：整串去括号作背景淡字 .st-bgnote，竖排低透明度（ST_NOTE_OP=0.14），
+      宽/高分别 scale 拉伸/压短到「长体列 + 正文列」两列合并包围盒，垫在两列后方（z-index 1）；
+      唱到括号首字时轻微发亮一下（ST_NOTE_ATTACK 升到 ST_NOTE_PEAK=0.30 再 ST_NOTE_DECAY 指数回落回 0.14）。
+      全部由 asmPaintStretch 按播放位置逐帧驱动（暂停冻住、回拖复原）；入场交给甩镜。
+   ========================================================================== */
+#asm .st-line{
+  position:absolute;left:0;top:0;
+  writing-mode:vertical-rl;text-orientation:mixed;
+  font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
+  font-size:var(--fs,22px);font-weight:600;letter-spacing:.08em;line-height:1;
+  white-space:nowrap;pointer-events:none;z-index:10;}
+#asm .st-line .st-ch{position:relative;display:inline-block;font-weight:600;}
+#asm .st-line .st-ch.st-wd{font-weight:700;letter-spacing:0;}
+#asm .st-line .st-glyph{display:inline-block;transform-origin:50% 50%;will-change:opacity;}
+#asm .st-line .st-sp{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
+/* 关键词独立列：紧贴正文列左侧，列高=正文列高；每字一格（flex 等分），字形纵向拉伸填满格高 */
+#asm .st-lead{
+  position:absolute;left:0;top:0;display:flex;flex-direction:column;align-items:center;
+  font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
+  font-size:var(--fs,22px);font-weight:600;line-height:1;letter-spacing:0;
+  pointer-events:none;z-index:11;transform-origin:50% 50%;will-change:transform;}
+#asm .st-lead .st-leadcell{display:flex;align-items:center;justify-content:center;flex:none;}
+#asm .st-lead .st-glyph{display:inline-block;transform-origin:50% 50%;}
+#asm .st-lead .st-glyph.st-en{font-family:"Impact","Avenir Next Condensed","Lantinghei SC","PingFang SC",sans-serif;font-weight:400;}   /* 英文前缀：Impact 极粗压缩体（Mac/Win 双系统自带） */
+/* 副歌括号旁注：铺在两列后方的背景淡字。整串竖排，按两列合并包围盒的宽/高分别 scale 拉伸/压短，低透明度；唱到时由 paint 驱动 opacity 轻微发亮 */
+#asm .st-bgnote{
+  position:absolute;left:0;top:0;
+  writing-mode:vertical-rl;text-orientation:mixed;
+  font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
+  font-size:var(--fs,22px);font-weight:700;letter-spacing:0;line-height:1;
+  white-space:nowrap;pointer-events:none;z-index:1;transform-origin:0 0;}
+/* 甩镜 clone 到消散层/彩蛋层后的基础样式（保持竖排与字形结构；逐词颜色/透明度/transform 随 clone 内联保留） */
+#asmDissolve .st-line, #asmEggLayer .st-line,
+#asmEchoLayer .st-line
+{
+  position:absolute;left:0;top:0;white-space:nowrap;
+  writing-mode:vertical-rl;text-orientation:mixed;
+  font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
+  font-size:var(--fs,22px);font-weight:600;letter-spacing:.08em;line-height:1;
+  pointer-events:none;}
+#asmDissolve .st-line .st-ch, #asmEggLayer .st-line .st-ch,
+#asmEchoLayer .st-line .st-ch
+{position:relative;display:inline-block;font-weight:600;}
+#asmDissolve .st-line .st-ch.st-wd, #asmEggLayer .st-line .st-ch.st-wd,
+#asmEchoLayer .st-line .st-ch.st-wd
+{font-weight:700;letter-spacing:0;}
+#asmDissolve .st-line .st-glyph, #asmEggLayer .st-line .st-glyph,
+#asmEchoLayer .st-line .st-glyph
+{display:inline-block;transform-origin:50% 50%;}
+#asmDissolve .st-line .st-sp, #asmEggLayer .st-line .st-sp,
+#asmEchoLayer .st-line .st-sp
+{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
+#asmDissolve .st-lead, #asmEggLayer .st-lead,
+#asmEchoLayer .st-lead
+{
+  position:absolute;left:0;top:0;display:flex;flex-direction:column;align-items:center;
+  font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
+  font-size:var(--fs,22px);font-weight:600;line-height:1;letter-spacing:0;
+  pointer-events:none;transform-origin:50% 50%;}
+#asmDissolve .st-lead .st-leadcell, #asmEggLayer .st-lead .st-leadcell,
+#asmEchoLayer .st-lead .st-leadcell
+{display:flex;align-items:center;justify-content:center;flex:none;}
+#asmDissolve .st-lead .st-glyph, #asmEggLayer .st-lead .st-glyph,
+#asmEchoLayer .st-lead .st-glyph
+{display:inline-block;transform-origin:50% 50%;}
+#asmDissolve .st-lead .st-glyph.st-en, #asmEggLayer .st-lead .st-glyph.st-en,
+#asmEchoLayer .st-lead .st-glyph.st-en
+{font-family:"Impact","Avenir Next Condensed","Lantinghei SC","PingFang SC",sans-serif;font-weight:400;}
+#asmDissolve .st-bgnote, #asmEggLayer .st-bgnote,
+#asmEchoLayer .st-bgnote
+{
+  position:absolute;left:0;top:0;
+  writing-mode:vertical-rl;text-orientation:mixed;
+  font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
+  font-size:var(--fs,22px);font-weight:700;letter-spacing:0;line-height:1;
+  white-space:nowrap;pointer-events:none;transform-origin:0 0;}
+/* ==========================================================================
+   聚集·动作模板「斜楔劈列」（内部标识 wedge · action/wedge · 开发锁定中）
+   —— 构成主义方向：整句是粗黑体竖排一个字列。
+      甲·前摇开槽 + 慢吐字（两块四边形的锯子）：
+      · 锯子是一个刚体 .wd-slab，里面两块同斜率四边形：
+        - 槽带 .wd-band：第二主色，紧贴字列（左右各多 WD_SIDE≈2pt），上缘是斜切刀口；
+        - 左翼 .wd-wing：纯黑/纯白印版（按主色明暗：浅色系用白、深色用黑），压在带子下面，
+          右缘与带子左缘对齐、向左伸出 WD_WING，上沿恒定比刀口低 WD_STEP。
+      · 未吐出的部分坐在槽带里，显示为主色空心描边字（模子层 .wd-mold，叠在带子上方）；
+        字本身不做任何形变——只由刀口退开把实心字露出来，不让字跟着锯头上下颠。
+      · 入场「先伸出去」：新句一到屏，主色「探刀」.wd-probe（收窄到槽带同宽）从列顶快速探到
+        列底再弹回顶部（0.34s），压在槽带上面、模子层下面；随后刀口按唱词节奏从句首往下走。
+      节奏（纯按播放位置算，暂停冻住、回拖复原）：
+      · 短字＝棘轮：字头前预抽（刀线上提 1–2px）→ 字头硬劈（easeOut 快速）→ 过冲 → 回锁。
+      · 长字（时值 > 句内中位时值×1.6 且 > WD_LONG_MIN）＝锯齿慢锯：分 N 轮
+        「快劈 → 停 → 慢回抽（只退 30%）→ 停」，字尾锯到字底。
+   —— 字形：中文重黑（Hiragino Sans W8 / Win 替身 Noto Sans SC 800），英文 Impact
+      （双系统自带 / 已在 win 字体包映射）；字色主色 a，槽带第二主色 b。
+   ========================================================================== */
+#asm .wd-line{
+  position:absolute;left:0;top:0;
+  writing-mode:vertical-rl;text-orientation:mixed;
+  font-size:var(--fs,22px);line-height:1;letter-spacing:0;
+  white-space:nowrap;pointer-events:none;z-index:10;}
+#asm .wd-line.wd-mold{z-index:12;}       /* 空心模子层：压在槽带之上 */
+#asm .wd-line .wd-ch{display:inline-block;}
+#asm .wd-line .wd-glyph{display:inline-block;transform-origin:50% 0%;
+  font-family:"Hiragino Sans W8","Hiragino Sans","Noto Sans SC","PingFang SC","Heiti SC","STHeiti",sans-serif;font-weight:800;}
+#asm .wd-line .wd-glyph.wd-en{font-family:"Impact","Avenir Next Condensed","Lantinghei SC","PingFang SC",sans-serif;font-weight:400;letter-spacing:0;}
+#asm .wd-line.wd-mold .wd-glyph{color:transparent;}
+#asm .wd-line .wd-sp{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
+#asm .wd-saw{position:absolute;left:0;top:0;overflow:hidden;pointer-events:none;z-index:11;}  /* 槽带裁框：色带只出现在句子上下沿之间 */
+#asm .wd-slab{position:absolute;left:0;top:0;pointer-events:none;transform-origin:0 0;will-change:transform;}
+#asm .wd-wing, #asm .wd-band{position:absolute;left:0;top:0;pointer-events:none;}  /* 左翼（黑白）与槽带（第二主色），同在刚体 .wd-slab 里 */
+#asm .wd-probe{position:absolute;left:0;top:0;display:none;pointer-events:none;transform-origin:0 0;will-change:transform;}  /* 探刀：入场先伸出去那一下 */
+/* 甩镜 clone 到消散层/彩蛋层后的基础样式 */
+#asmDissolve .wd-line, #asmEggLayer .wd-line,
+#asmEchoLayer .wd-line
+{
+  position:absolute;left:0;top:0;white-space:nowrap;
+  writing-mode:vertical-rl;text-orientation:mixed;
+  font-size:var(--fs,22px);line-height:1;letter-spacing:0;
+  pointer-events:none;}
+#asmDissolve .wd-line.wd-mold, #asmEggLayer .wd-line.wd-mold,
+#asmEchoLayer .wd-line.wd-mold
+{z-index:12;}
+#asmDissolve .wd-line .wd-ch, #asmEggLayer .wd-line .wd-ch,
+#asmEchoLayer .wd-line .wd-ch
+{display:inline-block;}
+#asmDissolve .wd-line .wd-glyph, #asmEggLayer .wd-line .wd-glyph,
+#asmEchoLayer .wd-line .wd-glyph
+{display:inline-block;transform-origin:50% 0%;
+  font-family:"Hiragino Sans W8","Hiragino Sans","Noto Sans SC","PingFang SC","Heiti SC","STHeiti",sans-serif;font-weight:800;}
+#asmDissolve .wd-line .wd-glyph.wd-en, #asmEggLayer .wd-line .wd-glyph.wd-en,
+#asmEchoLayer .wd-line .wd-glyph.wd-en
+{font-family:"Impact","Avenir Next Condensed","Lantinghei SC","PingFang SC",sans-serif;font-weight:400;letter-spacing:0;}
+#asmDissolve .wd-line.wd-mold .wd-glyph, #asmEggLayer .wd-line.wd-mold .wd-glyph,
+#asmEchoLayer .wd-line.wd-mold .wd-glyph
+{color:transparent;}
+#asmDissolve .wd-line .wd-sp, #asmEggLayer .wd-line .wd-sp,
+#asmEchoLayer .wd-line .wd-sp
+{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
+#asmDissolve .wd-saw, #asmEggLayer .wd-saw,
+#asmEchoLayer .wd-saw
+{position:absolute;left:0;top:0;overflow:hidden;pointer-events:none;z-index:11;}
+#asmDissolve .wd-slab, #asmEggLayer .wd-slab,
+#asmEchoLayer .wd-slab
+{position:absolute;left:0;top:0;pointer-events:none;transform-origin:0 0;}
+#asmDissolve .wd-wing, #asmEggLayer .wd-wing, #asmDissolve .wd-band, #asmEggLayer .wd-band,
+#asmEchoLayer .wd-wing,
+#asmEchoLayer .wd-band
+{position:absolute;left:0;top:0;pointer-events:none;}
+#asmDissolve .wd-probe, #asmEggLayer .wd-probe,
+#asmEchoLayer .wd-probe
+{position:absolute;left:0;top:0;display:none;pointer-events:none;transform-origin:0 0;}
 /* ==========================================================================
    聚集·动作模板「胶片跳帧」（内部标识 filmgate · action/film-gate · chorus）
    —— 整句放进 .fg-line 竖排流式容器（列位同正文列：贴右缘字列中心线、垂直居中）。
@@ -1489,22 +1751,36 @@ body[data-flc-zoom="1"][data-asm-template="flingcard"] #asm .flowline{opacity:0 
     rgba(255,160,90,.46) 75%, rgba(255,85,40,0) 100%);}
 #asm .fg-line .fg-sp{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
 /* 甩镜 clone 到消散层 / 彩蛋层之后的同款样式（两层透明度/本色随 clone 内联保留） */
-#asmTrailLayer .fg-line, #asmDissolve .fg-line, #asmEggLayer .fg-line{
+#asmTrailLayer .fg-line, #asmDissolve .fg-line, #asmEggLayer .fg-line,
+#asmEchoLayer .fg-line
+{
   position:absolute;left:0;top:0;white-space:nowrap;
   writing-mode:vertical-rl;text-orientation:mixed;
   font-family:"PingFang SC","Helvetica Neue","Hiragino Sans GB","STHeiti",sans-serif;
   font-size:var(--fs,22px);letter-spacing:.08em;line-height:1.15;
   pointer-events:none;}
-#asmTrailLayer .fg-line .fg-ch, #asmDissolve .fg-line .fg-ch, #asmEggLayer .fg-line .fg-ch{position:relative;display:inline-block;}
-#asmTrailLayer .fg-line .fg-ch.fg-wd, #asmDissolve .fg-line .fg-ch.fg-wd, #asmEggLayer .fg-line .fg-ch.fg-wd{
+#asmTrailLayer .fg-line .fg-ch, #asmDissolve .fg-line .fg-ch, #asmEggLayer .fg-line .fg-ch,
+#asmEchoLayer .fg-line .fg-ch
+{position:relative;display:inline-block;}
+#asmTrailLayer .fg-line .fg-ch.fg-wd, #asmDissolve .fg-line .fg-ch.fg-wd, #asmEggLayer .fg-line .fg-ch.fg-wd,
+#asmEchoLayer .fg-line .fg-ch.fg-wd
+{
   font-family:"Futura","Avenir Next","Gill Sans","Helvetica Neue",sans-serif;
   font-weight:700;letter-spacing:0;}
-#asmTrailLayer .fg-line .fg-t, #asmDissolve .fg-line .fg-t, #asmEggLayer .fg-line .fg-t{display:block;}
-#asmTrailLayer .fg-line .fg-hot, #asmDissolve .fg-line .fg-hot, #asmEggLayer .fg-line .fg-hot{position:absolute;left:0;top:0;
+#asmTrailLayer .fg-line .fg-t, #asmDissolve .fg-line .fg-t, #asmEggLayer .fg-line .fg-t,
+#asmEchoLayer .fg-line .fg-t
+{display:block;}
+#asmTrailLayer .fg-line .fg-hot, #asmDissolve .fg-line .fg-hot, #asmEggLayer .fg-line .fg-hot,
+#asmEchoLayer .fg-line .fg-hot
+{position:absolute;left:0;top:0;
   color:#fff8ea;text-shadow:0 0 .26em rgba(255,248,234,.95), 0 0 .62em rgba(255,196,120,.55);}
-#asmTrailLayer .fg-line .fg-hot.fg-burn, #asmDissolve .fg-line .fg-hot.fg-burn, #asmEggLayer .fg-line .fg-hot.fg-burn{
+#asmTrailLayer .fg-line .fg-hot.fg-burn, #asmDissolve .fg-line .fg-hot.fg-burn, #asmEggLayer .fg-line .fg-hot.fg-burn,
+#asmEchoLayer .fg-line .fg-hot.fg-burn
+{
   text-shadow:0 0 .34em rgba(255,248,234,1), 0 0 .9em rgba(255,170,90,.80), 0 0 1.7em rgba(255,110,50,.52);}
-#asmTrailLayer .fg-line .fg-sp, #asmDissolve .fg-line .fg-sp, #asmEggLayer .fg-line .fg-sp{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
+#asmTrailLayer .fg-line .fg-sp, #asmDissolve .fg-line .fg-sp, #asmEggLayer .fg-line .fg-sp,
+#asmEchoLayer .fg-line .fg-sp
+{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
 /* 整列片门闪烁：不规则台阶（硬切、无渐变），幅度压得很轻，像放映灯供电不匀 */
 @keyframes fg-flick{
   0%,100%{opacity:1}
@@ -1552,23 +1828,37 @@ body[data-flc-zoom="1"][data-asm-template="flingcard"] #asm .flowline{opacity:0 
 #asm .ht-line .ht-ch.ht-wd{font-weight:700;letter-spacing:0;}
 #asm .ht-line .ht-ch.ht-kw{font-size:calc(var(--fs,22px) * var(--htkw,1.6));}
 #asm .ht-line .ht-sp{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
-#asm .ht-line .ht-t, #asmDissolve .ht-line .ht-t, #asmEggLayer .ht-line .ht-t{
+#asm .ht-line .ht-t, #asmDissolve .ht-line .ht-t, #asmEggLayer .ht-line .ht-t,
+#asmEchoLayer .ht-line .ht-t
+{
   display:block;color:transparent;-webkit-text-fill-color:transparent;
   -webkit-background-clip:text;background-clip:text;background-repeat:repeat;
   background-position:0 0;}
 #asm .ht-line .ht-ink{position:absolute;left:0;top:0;opacity:0;}
 /* 甩镜 clone 到消散层/彩蛋层后的基础样式（保持竖排与两层叠加、网点裁字；两层状态随 clone 内联保留） */
-#asmDissolve .ht-line, #asmEggLayer .ht-line{
+#asmDissolve .ht-line, #asmEggLayer .ht-line,
+#asmEchoLayer .ht-line
+{
   position:absolute;left:0;top:0;white-space:nowrap;
   writing-mode:vertical-rl;text-orientation:mixed;
   font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
   font-size:var(--fs,22px);font-weight:600;letter-spacing:.08em;line-height:1.15;
   pointer-events:none;}
-#asmDissolve .ht-line .ht-ch, #asmEggLayer .ht-line .ht-ch{position:relative;display:inline-block;font-weight:600;}
-#asmDissolve .ht-line .ht-ch.ht-wd, #asmEggLayer .ht-line .ht-ch.ht-wd{font-weight:700;letter-spacing:0;}
-#asmDissolve .ht-line .ht-ch.ht-kw, #asmEggLayer .ht-line .ht-ch.ht-kw{font-size:calc(var(--fs,22px) * var(--htkw,1.6));}
-#asmDissolve .ht-line .ht-sp, #asmEggLayer .ht-line .ht-sp{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
-#asmDissolve .ht-line .ht-ink, #asmEggLayer .ht-line .ht-ink{position:absolute;left:0;top:0;}
+#asmDissolve .ht-line .ht-ch, #asmEggLayer .ht-line .ht-ch,
+#asmEchoLayer .ht-line .ht-ch
+{position:relative;display:inline-block;font-weight:600;}
+#asmDissolve .ht-line .ht-ch.ht-wd, #asmEggLayer .ht-line .ht-ch.ht-wd,
+#asmEchoLayer .ht-line .ht-ch.ht-wd
+{font-weight:700;letter-spacing:0;}
+#asmDissolve .ht-line .ht-ch.ht-kw, #asmEggLayer .ht-line .ht-ch.ht-kw,
+#asmEchoLayer .ht-line .ht-ch.ht-kw
+{font-size:calc(var(--fs,22px) * var(--htkw,1.6));}
+#asmDissolve .ht-line .ht-sp, #asmEggLayer .ht-line .ht-sp,
+#asmEchoLayer .ht-line .ht-sp
+{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
+#asmDissolve .ht-line .ht-ink, #asmEggLayer .ht-line .ht-ink,
+#asmEchoLayer .ht-line .ht-ink
+{position:absolute;left:0;top:0;}
 /* ==========================================================================
    聚集·动作模板「关键词壁纸」（内部标识 kwwall）—— 独立背景层 #asmKwwall
    —— 每句仍是 flow 那套流式竖排（.flowline / .fl，同字体、同列位、唱到跳亮）。
@@ -1799,6 +2089,7 @@ body[data-layout="dot"] #wrap{display:none;}
 </div>
 <div id="asmDissolve"></div>
 <div id="asmEggLayer"></div>
+<div id="asmEchoLayer"></div>
 <div id="asmTrailLayer"></div>
 <div id="asmPrelude"></div>
 <div id="asmNoLyric"></div>
@@ -3567,7 +3858,7 @@ function updateRest(p){
 let slideTimer=0, pending=null, lastIdx=-100;
 let lastState=null;
 let lastCurText='';      // 上一句歌词原文（聚集排版判「相邻重复」用）
-let echoLine=false;      // 当前句是否与上一句完全相同（触发左下回声）
+let echoLine=false;      // 当前句是否与上一句原文完全相同（另一句 idx）→ 走「定格回声·同模板重播」
 const SLIDE=380;
 
 function resetStrip(){
@@ -3851,6 +4142,7 @@ function cardSwap(s){
 const asmRoot=document.getElementById('asm');
 const asmDissolveRoot=document.getElementById('asmDissolve');   // 换句消散层
 const asmEggLayer=document.getElementById('asmEggLayer');       // 彩蛋残留持久层
+const asmEchoLayer=document.getElementById('asmEchoLayer');     // 重复句「定格回声」层（上句成品淡影）
 const asmTrailLayer=document.getElementById('asmTrailLayer');   // filmgate 拖尾残影层
 const asmPreludeEl=document.getElementById('asmPrelude');      // flow 片头「曲目侧标」独立前奏层
 let asmFlowLine=null;           // flow 模板当前句的流式容器（.flowline）
@@ -3970,6 +4262,18 @@ let asmCenterY=0;         // kwglow 当前句的垂直中心（列位坐标）�
 let asmWhipTimer=0;       // kwglow 甩镜收尾 setTimeout 句柄，换句过快时先清掉避免叠加
 const whipGapX=1.5;     // 甩镜「两句错开距离」横向系数（占短边比例）
 const whipGapY=6.0;     // 甩镜「两句错开距离」纵向系数（占短边比例）
+/* —— 重复句处理「定格回声 · 同模板原地重播」（相邻两句歌词完全相同）——
+   不重抽模板、不走甩镜/彩蛋：上一句成品定格克隆进 #asmEchoLayer，左移下沉成淡影垫在屏上，
+   本句在右缘原列位重演同一模板。三连及以上阶梯叠：最新回声 25%，旧一级再左下一格并淡到 10%。 */
+let asmEchoMode=false;   // 本句是否为「重复句·定格回声重播」（render 置位、asmClear/asmWhipAnimate 消费）
+let asmEchoGroups=[];    // 回声层里的回声组（新→旧）；每组是一个 .asm-echo-grp 包装 div
+let asmEchoClearTimer=0; // 非同句换句时旧回声淡出的 setTimeout 句柄
+const ECHO_OP=0.25;      // 最新回声组不透明度
+const ECHO_OP_OLD=0.10;  // 更早一级回声不透明度
+const ECHO_DX=1.15;      // 回声相对主列左移（em）
+const ECHO_DY=0.85;      // 回声相对主列下移（em）
+const ECHO_SLIDE=0.32;   // 主列位 → 回声位 的滑出时长（秒）
+const ECHO_MAX=2;        // 最多保留的回声层数（最新 + 旧一级）
 const eggGapX=0.35;     // 彩蛋留屏「统一位移长度」（占短边比例，横/纵/对角各方向等长）
 const eggP=0.30;        // 彩蛋甩镜触发概率（30%）
 const eggRecolorP=0.40; // 彩蛋留屏旧句「改染第二色」概率（40%，仅在彩蛋命中后单独抽）
@@ -4012,10 +4316,10 @@ let asmTemplate='base';
 // 各段落可用的模板池；段落名取自 s.section（intro/verse/chorus/outro），
 // 未列出的段落一律回退到「通用池」（只有 base）。
 // 主歌/副歌不随机 base；base 只保留在 any 通用兜底池。
-// anim/glitch/kwglow 只在副歌；flingcard、filmgate 主歌副歌都入池；squashpop 只在副歌。
+// anim/glitch/kwglow 只在副歌；flingcard、filmgate、stretch 主歌副歌都入池；squashpop、wedge 只在副歌。
 const ASM_POOL={
-  verse:['hollowline','kwback','kwcard','flingcard','offsetghost','odometer','halftone','filmgate'],
-  chorus:['kwback','anim','glitch','kwcard','kwglow','hollowline','flingcard','duotone','halftone','flipdown','filmgate','squashpop'],
+  verse:['hollowline','kwback','kwcard','flingcard','offsetghost','odometer','halftone','filmgate','stretch'],
+  chorus:['kwback','anim','glitch','kwcard','kwglow','hollowline','flingcard','duotone','halftone','flipdown','filmgate','squashpop','stretch','wedge'],
   intro:['flow'],
   outro:['flow'],
   any:  ['base','kwback','kwcard','hollow']
@@ -4123,7 +4427,7 @@ function pickAsmTemplate(section){
 //   这两个没有专属消散的模板（否则它们同模板换句会硬切闪空）。其余模板（hollow/anim/
 //   glitch/kwback）有各自的特色消散，同模板换句时保留，不甩镜。
 function asmShouldWhip(){
-  return asmTemplate==='kwglow' || asmWhipBetween || asmTemplate==='base' || asmTemplate==='kwcard' || asmTemplate==='hollowline' || asmTemplate==='flow' || asmTemplate==='duotone' || asmTemplate==='offsetghost' || asmTemplate==='odometer' || asmTemplate==='halftone' || asmTemplate==='flipup' || asmTemplate==='flipdown' || asmTemplate==='filmgate' || asmTemplate==='squashpop';
+  return asmTemplate==='kwglow' || asmWhipBetween || asmTemplate==='base' || asmTemplate==='kwcard' || asmTemplate==='hollowline' || asmTemplate==='flow' || asmTemplate==='duotone' || asmTemplate==='offsetghost' || asmTemplate==='odometer' || asmTemplate==='halftone' || asmTemplate==='flipup' || asmTemplate==='flipdown' || asmTemplate==='filmgate' || asmTemplate==='squashpop' || asmTemplate==='stretch' || asmTemplate==='wedge';
 }
 
 function asmRnd(seed){
@@ -4143,6 +4447,76 @@ function animPickColor(rnd){
   }
   return animColors[animColors.length-1];
 }
+/* 回声层：清空 / 淡出（普通换句时调用，instant=true 用于 asmWipe 直接清场）。 */
+function asmEchoClear(instant){
+  if(asmEchoClearTimer){ clearTimeout(asmEchoClearTimer); asmEchoClearTimer=0; }
+  if(!asmEchoLayer) return;
+  const gs=asmEchoGroups.slice();
+  asmEchoGroups=[];
+  if(instant || !gs.length){ asmEchoLayer.textContent=''; return; }
+  gs.forEach(g=>{
+    g.style.transition='opacity .22s ease';
+    g.style.opacity='0';
+  });
+  // 淡出期间若来了新回声，asmEchoPush 会先清掉这些不在册的旧组；这里只兜底清场。
+  asmEchoClearTimer=setTimeout(()=>{
+    asmEchoClearTimer=0;
+    if(!asmEchoGroups.length) asmEchoLayer.textContent='';
+    else asmEchoLayer.querySelectorAll('.asm-echo-grp').forEach(el=>{ if(asmEchoGroups.indexOf(el)<0) el.remove(); });
+  }, 260);
+}
+/* 回声层：把当前句（重复句出现前正在屏上的上一句）定格克隆进回声层，滑向左侧淡影位。
+   复用甩镜的克隆选择器与固化逻辑（字体已由 freezeAsmFonts 内联固化在旧句上）。 */
+function asmEchoPush(){
+  if(!asmEchoLayer || !asmRoot) return;
+  if(asmEchoClearTimer){ clearTimeout(asmEchoClearTimer); asmEchoClearTimer=0; }
+  Array.from(asmEchoLayer.children).forEach(el=>{ if(asmEchoGroups.indexOf(el)<0) el.remove(); });
+  const fs=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs'))||22;
+  const dx=-fs*ECHO_DX, dy=fs*ECHO_DY;
+  // 旧回声降级：再往左下一格、淡到 10%
+  asmEchoGroups.forEach(g=>{
+    g.style.transition='transform .30s cubic-bezier(.25,.6,.3,1), opacity .30s ease';
+    g.style.transform='translate('+(dx*2).toFixed(1)+'px,'+(dy*2).toFixed(1)+'px)';
+    g.style.opacity=String(ECHO_OP_OLD);
+  });
+  while(asmEchoGroups.length>=ECHO_MAX){ const old=asmEchoGroups.pop(); if(old&&old.parentNode) old.remove(); }
+  const grp=document.createElement('div');
+  grp.className='asm-echo-grp';
+  grp.style.transition='none';
+  grp.style.transform='translate(0px,0px)';
+  grp.style.opacity='1';
+  asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line, .sp-line, .st-line, .st-lead, .st-bgnote, .wd-line, .wd-saw').forEach(el=>{
+    if(el.classList && el.classList.contains('gdup')) return;   // glitch 唱到瞬间的临时分身不进回声
+    const g=el.cloneNode(true);
+    if(el.classList && el.classList.contains('fg-line')){
+      g.querySelectorAll('.fg-leak').forEach(n=>n.remove());
+    }
+    g.querySelectorAll('.gdup').forEach(n=>n.remove());
+    g.style.transform=el.style.transform;
+    g.style.opacity=el.style.opacity||'1';
+    // 流式竖排容器/括号旁注/关键词大字脱离 #asm 后要内联固化 writing-mode，否则塌成横排
+    if(g.classList && (g.classList.contains('kwback') || g.classList.contains('fg-line') || g.classList.contains('kwcard-line') || g.classList.contains('hollowline-line') || g.classList.contains('flowline') || g.classList.contains('duo-line') || g.classList.contains('og-line') || g.classList.contains('od-line') || g.classList.contains('ht-line') || g.classList.contains('fu-line') || g.classList.contains('fd-line') || g.classList.contains('sp-line') || g.classList.contains('st-line') || g.classList.contains('st-lead') || g.classList.contains('st-bgnote') || g.classList.contains('wd-line') || g.classList.contains('note'))){
+      const wm=getComputedStyle(el).writingMode;
+      const to=getComputedStyle(el).textOrientation;
+      if(wm) g.style.writingMode=wm;
+      if(to) g.style.textOrientation=to;
+    }
+    // 定格：停掉克隆内所有无限动画/过渡（呼吸、闪烁等），回声是静止的上一版印张
+    g.style.animation='none'; g.style.transition='none';
+    g.querySelectorAll('*').forEach(n=>{ n.style.animation='none'; n.style.transition='none'; });
+    grp.appendChild(g);
+  });
+  if(!grp.children.length) return;
+  asmEchoLayer.appendChild(grp);
+  asmEchoGroups.unshift(grp);
+  void grp.offsetWidth;
+  requestAnimationFrame(()=>{
+    if(grp.parentNode!==asmEchoLayer) return;
+    grp.style.transition='transform '+ECHO_SLIDE+'s cubic-bezier(.25,.6,.3,1), opacity '+ECHO_SLIDE+'s ease-out';
+    grp.style.transform='translate('+dx.toFixed(1)+'px,'+dy.toFixed(1)+'px)';
+    grp.style.opacity=String(ECHO_OP);
+  });
+}
 function asmClear(){
   preludeClear();          // flow：换句/切排版时把曲目侧标前奏层收干净（需要时由 asmBuildFlow 重建）
   asmClearTrail();         // filmgate 彩蛋拖尾残影：换句先清场，避免上一句的残影叠到本句
@@ -4156,7 +4530,9 @@ function asmClear(){
   // 跨模板切换（方案 B）：上一句模板 ≠ 本句模板时，跳过各模板专属消散，统一走
   // 「同向同步甩镜」转场（旧句甩出 + 新句甩入），消除模板边界处的硬切突兀感。
   asmWhipBetween = (asmPrevTemplate !== asmTemplate);
-  if(asmDissolveRoot && !asmWhipBetween){
+  // 非重复句：旧的定格回声淡出清掉（甩镜/模板消散/硬切任何换句方式都要清，否则回声滞留）
+  if(!asmEchoMode && asmEchoLayer && asmEchoGroups.length) asmEchoClear(false);
+  if(asmDissolveRoot && !asmWhipBetween && !asmEchoMode){
     // —— kwback 关键词背景大字：blur 失焦 ——
     asmRoot.querySelectorAll('.kwback').forEach(kw=>{
       const ghost=kw.cloneNode(true);
@@ -4297,7 +4673,7 @@ function asmClear(){
   //   （新句滑入），两个容器同向、同速、同缓动，像两条相邻字列整体平推。
   //   词坐标全程纯净（列位），无偏移、无补正、无累积。
   //   跨模板切换（asmWhipBetween）、base/kwcard（无专属消散，硬切会闪空）也走这条甩镜。
-  if(asmShouldWhip()){
+  if(!asmEchoMode && asmShouldWhip()){
     // 换句过快时，上一个甩镜可能还没收尾：先清掉它的定时器、消散层残留和容器 transform，
     // 避免两个甩镜叠加（旧句残留 + 新句一起平推，视觉错乱）。
     if(asmWhipTimer){ clearTimeout(asmWhipTimer); asmWhipTimer=0; }
@@ -4344,7 +4720,7 @@ function asmClear(){
         // 与 clone 同一批元素的 union rect（此刻旧句还在原位未清）。
         const L=base*eggGapX;
         let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;
-        asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line, .sp-line').forEach(el=>{
+        asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line, .sp-line, .st-line, .st-lead, .st-bgnote, .wd-line').forEach(el=>{
           const r=el.getBoundingClientRect();
           if(r.width<2||r.height<2) return;
           if(r.left<bx0) bx0=r.left; if(r.top<by0) by0=r.top;
@@ -4386,7 +4762,7 @@ function asmClear(){
     // kwcard 用 .kwcard-line 流式竖排容器，整句作为一个整体 clone（词坐标由浏览器排版，
     // 不能拆成 .kw 单词），甩镜时给容器平推即可。
     asmWhipPrev=[];
-    asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line, .sp-line').forEach(el=>{
+    asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line, .sp-line, .st-line, .st-lead, .st-bgnote, .wd-line, .wd-saw').forEach(el=>{
       const g=el.cloneNode(true);
       if(el.classList && el.classList.contains('fg-line')){
         // 漏光扫条是句内 overlay，不带进消散层/彩蛋层（否则定格成一条挂着的亮带）
@@ -4399,7 +4775,7 @@ function asmClear(){
       // 塌回横向，残留英文词会横过来。kwback 的关键词大字同理（且还会进彩蛋留屏层 #asmEggLayer），
       // 这里内联固化竖排，残留句保持原侧躺姿态不塌。
       // .note 的 writing-mode 因模板而异（kwglow 是横排暗管、其余竖排），不能写死，取 computed。
-      if(g.classList && (g.classList.contains('kwback') || g.classList.contains('fg-line') || g.classList.contains('kwcard-line') || g.classList.contains('hollowline-line') || g.classList.contains('flowline') || g.classList.contains('duo-line') || g.classList.contains('og-line') || g.classList.contains('od-line') || g.classList.contains('ht-line') || g.classList.contains('fu-line') || g.classList.contains('fd-line') || g.classList.contains('sp-line') || g.classList.contains('note'))){
+      if(g.classList && (g.classList.contains('kwback') || g.classList.contains('fg-line') || g.classList.contains('kwcard-line') || g.classList.contains('hollowline-line') || g.classList.contains('flowline') || g.classList.contains('duo-line') || g.classList.contains('og-line') || g.classList.contains('od-line') || g.classList.contains('ht-line') || g.classList.contains('fu-line') || g.classList.contains('fd-line') || g.classList.contains('sp-line') || g.classList.contains('st-line') || g.classList.contains('st-lead') || g.classList.contains('st-bgnote') || g.classList.contains('wd-line') || g.classList.contains('note'))){
         const wm=getComputedStyle(el).writingMode;
         const to=getComputedStyle(el).textOrientation;
         if(wm) g.style.writingMode=wm;
@@ -4414,6 +4790,22 @@ function asmClear(){
       asmWhipPrev.push(g);
     });
     asmRoot.textContent='';    // 清空 asmRoot，新句稍后钉列位
+  } else if(asmEchoMode){
+    // 重复句（定格回声 · 同模板原地重播）：先把上一句成品定格克隆进回声层，再清 asmRoot
+    // 让本句在右缘原列位重演同一模板；不甩镜、不抽彩蛋，旧彩蛋留屏残影一并收掉。
+    asmEchoPush();
+    if(asmEggLayer) asmEggLayer.textContent='';
+    asmEggEl=null; asmEggActive=false; asmEggMode='normal'; asmEggDir=null;
+    if(asmWhipTimer){ clearTimeout(asmWhipTimer); asmWhipTimer=0; }
+    if(asmDissolveRoot){
+      asmDissolveRoot.textContent='';
+      asmDissolveRoot.style.transition='none';
+      asmDissolveRoot.style.transform='translate(0px,0px)';
+    }
+    asmRoot.textContent='';
+    asmRoot.style.transition='none';
+    asmRoot.style.transform='translate(0px,0px)';
+    asmLastPhase='normal';
   } else {
     asmRoot.textContent='';
     asmLastPhase='normal';     // 本句没走甩镜：打断连续彩蛋链
@@ -4426,7 +4818,7 @@ function asmClear(){
   // 甩镜转场动画：必须在 asmClear 里、clone 旧句之后立即触发。kwcard/hollowline 等
   // 流式模板在 asmBuild 里提前 return，若把甩镜动画留在 asmBuild 末尾会被跳过，
   // 旧句 clone 到消散层后既不平推也不 remove，就静止残留屏上。
-  asmWhipAnimate();
+  if(!asmEchoMode) asmWhipAnimate();
 }
 /* 立刻收掉聚集层的上一句（无歌词 / 空闲 / 离开聚集时用）：
    不克隆、不播甩镜、不触发彩蛋，清完即走，避免无词的歌上还卡着上一首的句子。 */
@@ -4435,6 +4827,8 @@ function asmWipe(){
   kwwClearAll();           // 关键词壁纸持久层一并收掉
   flcClearAll();           // 甩卡片持久层一并收掉
   asmFlowLine=null;
+  asmEchoMode=false;
+  asmEchoClear(true);
   if(asmWhipTimer){ clearTimeout(asmWhipTimer); asmWhipTimer=0; }
   asmWhipPrev=[];
   if(asmDissolveRoot){
@@ -4627,7 +5021,8 @@ function asmWhipAnimate(){
       dur=Math.min(0.55, Math.max(0.18, s2 - nowPos()));
     }
   }
-  const ease='cubic-bezier(.35,0,.85,1)';   // 不对称缓动：中前段快，落位前长拖慢速收尾（更非线性）
+  // 对称 ease-in-out：起步缓 → 中段最快 → 落位缓（两条曲线同用，旧句滑出与新句滑入节奏一致）
+  const ease='cubic-bezier(.42,0,.58,1)';
   // filmgate 彩蛋：甩走（normal / throw）时按概率留下字体拖尾残影；egg 是留屏不是甩走，不触发
   if(mode!=='egg' && FG_TRAIL_P>0 && Math.random()<FG_TRAIL_P) asmSpawnFgTrail(prev, sh, dur);
   // 1) 初始态：消散层（旧句）在列位 translate(0,0)；asmRoot（新句）先推到 -sh
@@ -4655,7 +5050,7 @@ function asmWhipAnimate(){
       // 每个元素自身的 transform，才能安全搬走并让 egg 层保持在落点。
       // 是否改染第二色：彩蛋命中后单独按 eggRecolorP 抽一次（不再必定改色）；
       // 整句同一次判定，duotone 自己两色按词交替，跳过。
-      const recolorEgg = (eggPrevTpl!=='duotone' && eggPrevTpl!=='offsetghost' && eggPrevTpl!=='odometer' && eggPrevTpl!=='halftone' && eggPrevTpl!=='flipup' && eggPrevTpl!=='flipdown' && eggPrevTpl!=='filmgate' && eggPrevTpl!=='squashpop') && (Math.random()<eggRecolorP);
+      const recolorEgg = (eggPrevTpl!=='duotone' && eggPrevTpl!=='offsetghost' && eggPrevTpl!=='odometer' && eggPrevTpl!=='halftone' && eggPrevTpl!=='flipup' && eggPrevTpl!=='flipdown' && eggPrevTpl!=='filmgate' && eggPrevTpl!=='squashpop' && eggPrevTpl!=='stretch' && eggPrevTpl!=='wedge') && (Math.random()<eggRecolorP);
       prev.forEach(el=>{
         const cur=el.style.transform;
         // 甩镜位移必须「prepend 到最前」，而不是 append 到末尾：
@@ -4813,6 +5208,16 @@ function asmBuild(){
   // squashpop（压缩弹开）：独立竖排流式排版，不走下方通用 loop
   if(asmTemplate==='squashpop'){
     asmBuildSquashPop(baseX, base, metaIdx);
+    return;
+  }
+  // stretch（长体先立）：独立竖排流式排版，不走下方通用 loop
+  if(asmTemplate==='stretch'){
+    asmBuildStretch(baseX, base, metaIdx);
+    return;
+  }
+  // wedge（斜楔劈列）：独立竖排流式排版，不走下方通用 loop
+  if(asmTemplate==='wedge'){
+    asmBuildWedge(baseX, base, metaIdx);
     return;
   }
   // odometer（滚轮停字）：独立竖排流式排版，不走下方通用 loop
@@ -5181,23 +5586,8 @@ function asmBuild(){
       }
     }
   }
-  // —— 相邻重复回声：当前句与上一句完全相同（echoLine）时，在正文列左侧、
-  //    稍往下偏一行，生成一份白色淡化的空心字（描边轮廓）作重复强调。 ——
-  if(asmTemplate==='hollow' && echoLine && charsArr.length){
-    const echoText=charsArr.join('');
-    const echoEl=document.createElement('span');
-    echoEl.className='echo';
-    echoEl.textContent=echoText;
-    asmRoot.appendChild(echoEl);
-    // 定位：正文列左侧（baseX 往左偏约 1.2 字宽），纵向从正文首行再往下偏一行。
-    const fs=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs'))||22;
-    const left=Math.max(8, baseX-fs*1.2);
-    // 正文第一行的列位（最小 ty）再往下偏一行（约 1 个 line-height）
-    let firstY=null;
-    for(const w of asmWords){ if(firstY==null || w.ty<firstY) firstY=w.ty; }
-    const topY=Math.max(8, Math.min(window.innerHeight-8, (firstY!=null?firstY:base)+fs*1.15));
-    echoEl.style.transform='translate('+left.toFixed(1)+'px,'+topY.toFixed(1)+'px)';
-  }
+  // 相邻重复句的回声统一由换句时的通用「定格回声」层处理（asmEchoPush / #asmEchoLayer），
+  // hollow 不再单独生成白色描边回声字，避免双重回声。
   // glitch：换句正文渐入。asmClear 里把 asmRoot 压到 0，这里下一帧拉回 1，
   // 配合 CSS `transition:opacity .6s ease` 平滑淡入，与旧句消散渐隐衔接，不卡顿。
   if(asmTemplate==='glitch'){
@@ -5993,6 +6383,539 @@ function asmPaintSquashPop(p){
       w.glyph.style.transform='scale('+sx.toFixed(4)+','+s.toFixed(4)+')';
       w.glyph.style.opacity=Math.min(1,k/SP_FADE).toFixed(3);   // 凭空冒出：前 SP_FADE 进度淡入
     }
+  }
+  asmRoot.style.opacity=outOp.toFixed(3);
+}
+/* —— stretch（长体先立）——
+   独立基础排版：不读关键词标记，按句子长度取句首一小段（约 1/4：前缀字数 = round(总字数/4)），
+   从句子里摘出来单独成列 .st-lead 紧贴正文列左侧（不占正文流）；剩余正文排进 .st-line。
+   前缀挑选：中文一字一单位；英文按整词入前缀（按字母数计单位、不拆词，至少取首词）；
+   遇标点提前收口，标点留在正文。前缀列：列高 = 正文列高，每格平分、纵向拉伸填满自己的份额
+   （横向 ST_NARROW，纵向 sy=cellH/fs：lh/n 低于 1.9 时压短到与正文同长，最低 1×；超过 ST_STRETCH_MAX 封顶；列高与正文不等时整列相对正文垂直居中）；
+   前缀从入场起就显示（opacity 1）、第二主色，整句期间保持拉长，唱到不动作。
+   正文列 .st-line（竖排流式容器：贴右缘字列中心线、垂直居中）只排剩余正文，
+   每个非空格 token 一个 .st-ch，内含 .st-glyph；普通词未唱 opacity 0 且位于列右侧 ST_SLIDE（em）；
+   唱到后从右侧向左滑入到位，阻尼弹簧 x=D·e^(-λτ)·cos(ωτ) 过零后轻微反向过冲再回正，
+   同时 ST_FADE 秒淡入（暂停冻住、回拖复原）。
+   两色 = 封面主题色（_kwRGB）+ 第二主色（_kwRGB2）；单色封面按主色 HSL+180° 推互补色。
+   英文前缀逐字母一格竖堆，字形用 Impact（极粗压缩体，Mac/Win 双系统自带）。
+   入场全交给甩镜（钉列位），paint 逐帧驱动（暂停冻住、回拖复原）。 */
+let stNoteEl=null, stNoteStart=-1, stNoteOp='';   // stretch 副歌背景淡字：元素 / 开始唱的时刻 / 上次写入的透明度
+function asmBuildStretch(baseX, base, metaIdx){
+  stNoteEl=null; stNoteStart=-1; stNoteOp='';
+  const cs=getComputedStyle(document.documentElement);
+  const solidOf=c=>'rgb('+Math.round(c[0])+','+Math.round(c[1])+','+Math.round(c[2])+')';
+  const a=(_kwRGB&&_kwRGB.length===3)?_kwRGB:(parseRgbStr(cs.getPropertyValue('--awc1').trim())||[255,255,255]);
+  let b=(_kwRGB2&&_kwRGB2.length===3)?_kwRGB2:null;
+  if(!b){
+    const hsl=rgb2hsl(a);
+    b=stdHsl2rgb(hsl[0]+180, hsl[1], hsl[2]);
+  }
+  const fsPx=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs'))||22;
+  const line=document.createElement('div');
+  line.className='st-line';
+  asmRoot.appendChild(line);
+  const vis=[];
+  for(const tk of toks){ if(metaIdx.has(tk.a)) continue; vis.push(tk); }   // 括号 token 同其他流式模板：不进正文
+  // 1) 按句子长度选句首前缀：单位数（中文 1 字=1，英文 1 整词=1，标点不计），取约 1/4（四舍五入）
+  const isPunct=s=>/^[，。、！？；：…—,\.!?;:'"“”‘’()（）【】\[\]《》~～\-]$/.test(s);
+  let total=0;
+  for(const tk of vis){
+    if(tk.k==='sp') continue;
+    if(!(tk.k==='c' && isPunct(tk.s))) total+=1;   // 中文一字 1 单位、英文一整个词 1 单位（不按字母）
+  }
+  const target=Math.max(1, Math.round(total/4));
+  const leadSet=new Set(); let got=0, closed=false;
+  for(const tk of vis){
+    if(tk.k==='sp' || closed) continue;
+    if(tk.k==='c' && isPunct(tk.s)) continue;            // 标点不进前缀，留在正文
+    if(got>=target){ closed=true; break; }               // 已取够目标词/字数
+    leadSet.add(tk); got+=1;
+  }
+  if(!leadSet.size){                                     // 极端兜底：至少取第一个非空格、非标点 token
+    const first=vis.find(tk=>tk.k!=='sp' && !(tk.k==='c' && isPunct(tk.s)));
+    if(first) leadSet.add(first);
+  }
+  const leadGlyphs=[];
+  for(const tk of vis){
+    if(!leadSet.has(tk)) continue;
+    if(tk.k==='w'){ for(const ch of Array.from(tk.s)) leadGlyphs.push({ch, en:true}); }   // 英文逐字母一格竖堆
+    else leadGlyphs.push({ch:tk.s, en:false});
+  }
+  // 2) 正文列：只排没被摘进前缀的字；紧邻被摘出前缀的空格一并省掉
+  for(let i=0;i<vis.length;i++){
+    const tk=vis[i];
+    if(leadSet.has(tk)) continue;
+    if(tk.k==='sp'){
+      const pv=vis[i-1], nx=vis[i+1];
+      if((pv&&leadSet.has(pv))||(nx&&leadSet.has(nx))) continue;
+      const sp=document.createElement('span');
+      sp.className='st-sp';
+      sp.textContent=String.fromCharCode(160);
+      sp.style.width=Math.round(fsPx*1.15)+'px';
+      sp.style.height=Math.round(fsPx*0.62)+'px';
+      line.appendChild(sp);
+      asmWords.push({el:sp, tk});
+      continue;
+    }
+    const isWord=(tk.k==='w');
+    const el=document.createElement('span');
+    el.className='st-ch'+(isWord?' st-wd':'');
+    const glyph=document.createElement('span');
+    glyph.className='st-glyph';
+    glyph.textContent=tk.s;
+    glyph.style.color=solidOf(a);            // 正文列一律主色
+    glyph.style.opacity='0';
+    const stD=fsPx*ST_SLIDE;                 // 入场起始：在列右侧偏移 D，唱到后向左滑入
+    el.style.transform='translateX('+stD.toFixed(2)+'px)';
+    el.appendChild(glyph);
+    line.appendChild(el);
+    asmWords.push({el, glyph, tk, isKw:false, stSt:0, stD, stTx:''});
+  }
+  // 列位同正文列：水平对准右缘字列中心线、整句垂直居中
+  const sr2=stage.getBoundingClientRect();
+  const colX=sr2.x+sr2.width-fsPx*0.5;
+  const lh=line.getBoundingClientRect().height;
+  const lw=line.getBoundingClientRect().width;
+  const topY=Math.max(8, Math.min(window.innerHeight-lh-8, (window.innerHeight-lh)/2));
+  const leftX=Math.max(8, Math.min(window.innerWidth-lw-8, colX-lw/2));
+  line.style.transform='translate('+leftX.toFixed(1)+'px,'+topY.toFixed(1)+'px)';
+  // 两列在布局坐标（与 line/col 的 translate 同坐标系）里的包围盒，供副歌背景淡字使用
+  const lineBox=(lw>0.5 && lh>0.5)?{x:leftX,y:topY,w:lw,h:lh}:null;
+  let leadBox=null;
+  // 3) 前缀独立列：紧贴正文列左侧，整组拉长到正文列长度（短句时压短、超出单字上限 ST_STRETCH_MAX 时封顶）
+  if(leadGlyphs.length){
+    const n=leadGlyphs.length;
+    // 前缀格高 = 正文列高平分：lh/n 小于 1.9 长体时不再保 1.9，直接压短到与正文同长；
+  // 但压到自然字号（1×）为止，再低（首词字母数多于正文能塞下的格数）就停在 1× 并整列相对正文居中，避免压成碎点；超过 ST_STRETCH_MAX 仍封顶防条码
+  const cellH=Math.min(fsPx*ST_STRETCH_MAX, Math.max(fsPx, lh>0?lh/n:fsPx*ST_STRETCH));
+    const fullH=cellH*n;
+    const sy=cellH/fsPx;
+    const col=document.createElement('div');
+    col.className='st-lead';
+    for(const kg of leadGlyphs){
+      const cell=document.createElement('div');
+      cell.className='st-leadcell';
+      cell.style.width=fsPx.toFixed(2)+'px';
+      cell.style.height=cellH.toFixed(2)+'px';
+      const glyph=document.createElement('span');
+      glyph.className='st-glyph'+(kg.en?' st-en':'');
+      glyph.textContent=kg.ch;
+      glyph.style.color=solidOf(b);          // 前缀第二主色
+      glyph.style.transform='scale('+ST_NARROW+','+sy.toFixed(4)+')';
+      cell.appendChild(glyph);
+      col.appendChild(cell);
+    }
+    asmRoot.appendChild(col);
+    // 垂直：与正文列顶对齐并随正文列垂直居中（前缀列被上限截短时相对正文列居中）
+    const leadTop=Math.max(8, Math.min(window.innerHeight-fullH-8, topY+(lh-fullH)/2));
+    const leadLeft=leftX - fsPx - fsPx*ST_GAP;
+    col.style.transform='translate('+leadLeft.toFixed(1)+'px,'+leadTop.toFixed(1)+'px)';
+    leadBox={x:leadLeft,y:leadTop,w:fsPx,h:fullH};
+  }
+  // 4) 副歌括号旁注：整串（去掉括号符号）作背景淡字铺在两列后方；宽高分别按两列合并包围盒
+  //    （长体列 + 正文列）拉伸/压短，低透明度，静态不参与唱词动画（随 asmRoot 尾奏一起淡出）。
+  if(curSection==='chorus' && metaIdx.size){
+    let noteText='';
+    for(const tk of toks){
+      if(!metaIdx.has(tk.a)) continue;
+      if(tk.s==='('||tk.s===')'||tk.s==='（'||tk.s==='）') continue;
+      if(stNoteStart<0 && starts[tk.a]!==undefined) stNoteStart=starts[tk.a];   // 括号旁注首字开始唱的时刻
+      noteText+=(tk.k==='sp')?' ':tk.s;
+    }
+    if(noteText.trim()){
+      const bg=document.createElement('div');
+      bg.className='st-bgnote';
+      bg.textContent=noteText;
+      bg.style.color=solidOf(a);
+      bg.style.opacity=ST_NOTE_OP.toFixed(2);
+      asmRoot.appendChild(bg);
+      stNoteEl=bg; stNoteOp=ST_NOTE_OP.toFixed(2);
+      const br=bg.getBoundingClientRect();
+      if(br.width>0.5 && br.height>0.5 && (lineBox||leadBox)){
+        let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+        for(const bx of [lineBox,leadBox]){
+          if(!bx) continue;
+          x0=Math.min(x0,bx.x); y0=Math.min(y0,bx.y); x1=Math.max(x1,bx.x+bx.w); y1=Math.max(y1,bx.y+bx.h);
+        }
+        const tw=x1-x0, th=y1-y0;
+        const sx=tw/br.width, sy=th/br.height;
+        bg.style.transform='translate('+x0.toFixed(1)+'px,'+y0.toFixed(1)+'px) scale('+sx.toFixed(4)+','+sy.toFixed(4)+')';
+      }
+    }
+  }
+}
+/* stretch 独立绘制：前缀列从入场起常显（拉长到整句长度，整句期间不变）；
+   正文普通词按播放位置逐词淡入显形 + 尾奏淡出。
+   完全按播放位置逐帧算（暂停冻住、回拖复原），不靠 CSS 动画/过渡。 */
+function asmPaintStretch(p){
+  const sec=asmSection(p);
+  if(sec==='outro') outroTitleTick(p);     // 尾奏 > 5 秒：歌名侧标落款（复用前奏 #asmPrelude）
+  let outOp=1;
+  if(sec==='outro' && vocalEnd>0){
+    const dt=p-vocalEnd;
+    if(outroTitleEligible()){
+      outOp=1-Math.max(0, Math.min(1, dt/OUTRO_FADE_TITLE));
+    }else{
+      const f1=Math.max(0, Math.min(1, dt/OUTRO_WINDOW));
+      outOp=1-f1*0.92;
+      if(dt>OUTRO_SINK_AT){
+        const k=Math.max(0, Math.min(1, (dt-OUTRO_SINK_AT)/OUTRO_SINK_DUR));
+        outOp*=(1-k);
+      }
+    }
+  }
+  for(const w of asmWords){
+    if(w.tk.k==='sp') continue;
+    const sD=starts[w.tk.a];
+    if(sD===undefined) continue;
+    const tau=p-sD;                          // 唱到该词后的经过秒数
+    if(tau<=0){
+      if(w.stSt!==0){
+        w.stSt=0;
+        w.glyph.style.opacity='0';
+        const tx0='translateX('+w.stD.toFixed(2)+'px)';
+        if(w.stTx!==tx0){ w.stTx=tx0; w.el.style.transform=tx0; }
+      }
+    }else{
+      // 滑入回正：阻尼弹簧 x = D·e^(-λτ)·cos(ωτ)。τ=0 在右侧 D，向左滑过原位（x=0），
+      // 余势带到左侧轻微过冲（首峰约 -9% D≈2.5px，留在列间空隙里不压左列），再衰减回正到 0；遇停吸附，暂停冻住、回拖复原。
+      const x=w.stD*Math.exp(-ST_SLIDE_DAMP*tau)*Math.cos(ST_SLIDE_FREQ*tau);
+      const xs=(Math.abs(x)<0.05)?0:x;
+      const tx='translateX('+xs.toFixed(2)+'px)';
+      if(w.stTx!==tx){ w.stTx=tx; w.el.style.transform=tx; }
+      const k=Math.max(0, Math.min(1, tau/ST_FADE));
+      if(k>=1){
+        if(w.stSt!==2){ w.stSt=2; w.glyph.style.opacity='1'; }
+      }else{
+        w.stSt=1;
+        w.glyph.style.opacity=k.toFixed(3);
+      }
+    }
+  }
+  // 副歌背景淡字：唱到括号内容（首字 starts）时轻微发亮一下：快速升到 ST_NOTE_PEAK，再指数回落回 ST_NOTE_OP。
+  if(stNoteEl && stNoteStart>=0){
+    let op=ST_NOTE_OP;
+    const t=p-stNoteStart;
+    if(t>0){
+      const rise=Math.min(1, t/ST_NOTE_ATTACK);
+      const dec=Math.exp(-Math.max(0, t-ST_NOTE_ATTACK)/ST_NOTE_DECAY);
+      op=ST_NOTE_OP+(ST_NOTE_PEAK-ST_NOTE_OP)*rise*dec;
+    }
+    const os=op.toFixed(3);
+    if(os!==stNoteOp){ stNoteOp=os; stNoteEl.style.opacity=os; }
+  }
+  asmRoot.style.opacity=outOp.toFixed(3);
+}
+/* —— wedge（斜楔劈列 · 甲：前摇开槽 + 慢吐字）——
+   构成主义方向：整句粗黑体竖排一列，叠两层同字同字体：
+   · 实心层 .wd-line（z10）：主色实心字，始终在槽带下面；
+   · 空心模子层 .wd-line.wd-mold（z12）：同字描边（透明填充），常显在槽带之上；
+   · 锯子刚体 .wd-slab（z11，裁在 .wd-saw 里）：一个 transform 带两块四边形——
+     左翼 .wd-wing（纯黑/纯白印版，压在下面，向左伸出、上沿比刀口低 WD_STEP）
+     + 槽带 .wd-band（第二主色，紧贴字列左右各多 WD_SIDE≈2pt，上缘是斜切刀口）。
+   未吐出 = 带子+左翼 + 空心模；吐出的 = 刀口退开、实心露出。字本身不做形变。
+   入场前摇：刀口快速扫到列底（整句闪一下实心）→ 弹回句首 → 才开始随唱词吐字。
+   收尾两拍：末字吐实后先停靠（裁框底放到列底以下 WD_TAIL，槽带尾巴+左翼组成双色底座压住字脚），
+   驻留 WD_DWELL 后槽带尾巴向下滑出裁框（WD_EXIT），左翼反向补位留在列底当黑白垫块，直到换句清掉。
+   节奏纯按播放位置 p 算（暂停冻住、回拖复原）：短字棘轮一刀 / 长字锯齿慢锯。 */
+let wdSlab=null, wdProbe=null, wdWing=null, wdItems=[], wdSkewTan=0, wdSawTop=0, wdCutX=0, wdProbeCx=0, wdSlabTx='', wdProbeTx='', wdWingTx='';
+let wdTop0=0, wdProbeEnd=0, wdT0=0, wdExitT0=0, wdExitTo=0, wdExitExtra=0;
+function asmBuildWedge(baseX, base, metaIdx){
+  wdSlab=null; wdProbe=null; wdWing=null; wdItems=[]; wdSlabTx=''; wdProbeTx=''; wdWingTx=''; wdSawTop=0; wdCutX=0; wdProbeCx=0; wdTop0=0; wdProbeEnd=0; wdT0=0; wdExitT0=0; wdExitTo=0; wdExitExtra=0;
+  const cs=getComputedStyle(document.documentElement);
+  const solidOf=c=>'rgb('+Math.round(c[0])+','+Math.round(c[1])+','+Math.round(c[2])+')';
+  const a=(_kwRGB&&_kwRGB.length===3)?_kwRGB:(parseRgbStr(cs.getPropertyValue('--awc1').trim())||[255,255,255]);
+  let b=(_kwRGB2&&_kwRGB2.length===3)?_kwRGB2:null;
+  if(!b){
+    const hsl=rgb2hsl(a);
+    b=stdHsl2rgb(hsl[0]+180, hsl[1], hsl[2]);
+  }
+  const fsPx=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs'))||22;
+  const line=document.createElement('div');
+  line.className='wd-line';
+  const mold=document.createElement('div');
+  mold.className='wd-line wd-mold';
+  asmRoot.appendChild(line);
+  asmRoot.appendChild(mold);
+  const raw=[], allS=[];
+  const strokeW=(fsPx*WD_STROKE).toFixed(2)+'px', strokeC=solidOf(a);
+  for(const tk of toks){
+    if(tk.k!=='sp' && typeof starts[tk.a]==='number') allS.push({tk, s:starts[tk.a]});   // 所有唱字（含括号旁注）的开口时间，用来算时值
+    if(metaIdx.has(tk.a)) continue;          // 括号旁注不进正文
+    if(tk.k==='sp'){
+      for(const ln of [line, mold]){
+        const sp=document.createElement('span');
+        sp.className='wd-sp';
+        sp.textContent=String.fromCharCode(160);
+        sp.style.width=Math.round(fsPx*1.15)+'px';
+        sp.style.height=Math.round(fsPx*0.62)+'px';
+        ln.appendChild(sp);
+      }
+      continue;
+    }
+    const isWord=(tk.k==='w');
+    const el=document.createElement('span');
+    el.className='wd-ch';
+    const glyph=document.createElement('span');
+    glyph.className='wd-glyph'+(isWord?' wd-en':'');
+    glyph.textContent=tk.s;
+    glyph.style.color=solidOf(a);
+    el.appendChild(glyph);
+    line.appendChild(el);
+    const mel=document.createElement('span');
+    mel.className='wd-ch';
+    const mglyph=document.createElement('span');
+    mglyph.className='wd-glyph'+(isWord?' wd-en':'');
+    mglyph.textContent=tk.s;
+    mglyph.style.color='transparent';
+    mglyph.style.setProperty('-webkit-text-stroke', strokeW+' '+strokeC);
+    mel.appendChild(mglyph);
+    mold.appendChild(mel);
+    raw.push({el, glyph, mel, mglyph, tk, s:starts[tk.a]});
+  }
+  // 列位同正文列：贴右缘字列中心线、垂直居中
+  const sr=stage.getBoundingClientRect();
+  const colX=sr.x+sr.width-fsPx*0.5;
+  const lh=line.getBoundingClientRect().height;
+  const lw=line.getBoundingClientRect().width;
+  const topY=Math.max(8, Math.min(window.innerHeight-lh-8, (window.innerHeight-lh)/2));
+  const leftX=Math.max(8, Math.min(window.innerWidth-lw-8, colX-lw/2));
+  const ltx='translate('+leftX.toFixed(1)+'px,'+topY.toFixed(1)+'px)';
+  line.style.transform=ltx;
+  mold.style.transform=ltx;
+  // 锯子几何：槽带紧贴字列（左右各多 WD_SIDE≈2pt）；左翼向左伸出、上沿低 WD_STEP；同一刚体、同一斜率
+  const tan=Math.tan(WD_SKEW*Math.PI/180);
+  const side=fsPx*WD_SIDE;
+  const bandW=lw+side*2;
+  const wingW=fsPx*WD_WING;
+  const stepPx=fsPx*WD_STEP;
+  const bandX=leftX-side;                                  // 槽带左缘（布局坐标）
+  const wrapX=bandX-wingW;                                 // 裁框左缘 = 左翼左缘
+  const wrapW=wingW+bandW;
+  const cutX=(leftX+lw/2)-wrapX;                           // 字列中心（=槽带中心）在裁框局部坐标里的 x
+  const halfSpan=Math.abs(tan)*lw/2;
+  const edgeDrop=Math.max(0,-tan)*bandW/2;                 // 刀口在槽带左端比中心低的量
+  const edgeRise=Math.max(0,-tan)*(wrapW-cutX);            // 刀口在裁框右端比中心高的量
+  const lumOf=c=>{ const f=v=>{ v/=255; return v<=0.04045? v/12.92 : Math.pow((v+0.055)/1.055,2.4); };
+    return 0.2126*f(c[0])+0.7152*f(c[1])+0.0722*f(c[2]); };
+  // 逐 token 量出布局坐标上下沿
+  const lr=line.getBoundingClientRect();
+  const pos=new Map(); allS.forEach((o,i)=>pos.set(o.tk,i));
+  const timed=[];
+  for(const it of raw){
+    if(typeof it.s!=='number') continue;
+    const r=it.el.getBoundingClientRect();
+    const ai=pos.get(it.tk);
+    const nx=(ai!==undefined && ai+1<allS.length)?allS[ai+1].s:null;
+    timed.push({s:it.s, top:topY+(r.top-lr.top), bot:topY+(r.bottom-lr.top), next:nx});
+  }
+  const n=timed.length;
+  if(n){
+    const durEnd=(t1>timed[n-1].s)?t1:(timed[n-1].s+0.4);
+    const durs=[];
+    for(let i=0;i<n;i++){
+      let endT;
+      if(timed[i].next!=null && timed[i].next>timed[i].s) endT=timed[i].next;   // 时值 = 到下一个唱字开口（括号旁注也算下一个字）
+      else if(i<n-1) endT=timed[i+1].s;
+      else endT=durEnd;
+      durs.push(Math.max(0.05, endT-timed[i].s));
+    }
+    const sorted=durs.slice().sort((x,y)=>x-y);
+    const med=sorted[(n-1)>>1];
+    const longThr=Math.max(WD_LONG_MIN, med*WD_LONG_MULT);
+    const lift=fsPx*WD_LIFT;
+    const bounds=[];
+    for(let i=0;i<n;i++){
+      if(i<n-1) bounds.push((timed[i].bot+timed[i+1].top)/2);
+      else bounds.push(timed[i].bot+edgeDrop+2);   // 末字：刀口要连同左端刀刃一起退过字底
+    }
+    for(let i=0;i<n;i++){
+      const d=durs[i];
+      const pre=(i<n-1)?Math.min(WD_PRE, d*0.3):0;
+      const from=((i===0)? (timed[0].top-halfSpan) : bounds[i-1]) - lift;
+      const to=bounds[i];
+      const dist=to-from;
+      const long=(d>longThr || d>=WD_LONG_ABS);
+      const hit=long?0:Math.min(WD_HIT, Math.max(0.03, d*0.7));
+      const ov=Math.min(dist*0.22, fsPx*WD_OVER);
+      const sawSpan=d-pre;
+      const strokes=long?Math.max(2, Math.round(sawSpan/WD_SAW_P)):1;
+      const sawAmp=long?fsPx*WD_SAW_AMP:0;
+      const lockT=timed[i].s+(long?sawSpan:hit);   // 这个字彻底吐实、刀口落定的时刻（收尾停靠从末字的 lockT 起算）
+      wdItems.push({s:timed[i].s, d, pre, from, to, dist, long, hit, ov, sawSpan, strokes, sawAmp, lift, lockT});
+    }
+    // 裁框：左右包住「左翼+槽带」；上下包住整列（含刀口斜角）+ 列底以下 WD_TAIL 的尾巴（收尾底座 / 翼垫的落点）
+    const wrapTop=wdItems[0].from-edgeRise-2;
+    const wrapBot=timed[n-1].bot+fsPx*WD_TAIL;
+    const wrapH=Math.max(1, wrapBot-wrapTop);
+    const saw=document.createElement('div');
+    saw.className='wd-saw';
+    saw.style.width=wrapW.toFixed(1)+'px';
+    saw.style.height=wrapH.toFixed(1)+'px';
+    saw.style.transform='translate('+wrapX.toFixed(1)+'px,'+wrapTop.toFixed(1)+'px)';
+    // 锯子刚体 .wd-slab = 左翼（黑白印版，压在下面，先 append）+ 槽带（第二主色，压在上面）
+    const rig=document.createElement('div');
+    rig.className='wd-slab';
+    const quadH=(wrapH+stepPx+16).toFixed(1)+'px';
+    const wing=document.createElement('div');
+    wing.className='wd-wing';
+    wing.style.left='0px';
+    wing.style.top=stepPx.toFixed(1)+'px';
+    wing.style.width=(wingW+2).toFixed(1)+'px';        // 右缘多伸 2px 藏进带子底下，免斜边亚像素缝
+    wing.style.height=quadH;
+    wing.style.background=(lumOf(a)>=WD_LUM)?'#FFFFFF':'#000000';   // 浅色系用白、深色用黑
+    wing.style.transform='translate(0px,0px)';
+    rig.appendChild(wing);
+    const band=document.createElement('div');
+    band.className='wd-band';
+    band.style.left=wingW.toFixed(1)+'px';
+    band.style.top='0px';
+    band.style.width=bandW.toFixed(1)+'px';
+    band.style.height=quadH;
+    band.style.background=solidOf(b);
+    rig.appendChild(band);
+    saw.appendChild(rig);
+    // 探刀：主色斜条，收窄到槽带同宽，入场时从列顶探到列底再弹回；压在槽带上面、模子层下面
+    const probe=document.createElement('div');
+    probe.className='wd-probe';
+    probe.style.left=wingW.toFixed(1)+'px';
+    probe.style.width=bandW.toFixed(1)+'px';
+    probe.style.height=(fsPx*WD_PROBE_H).toFixed(1)+'px';
+    probe.style.background=solidOf(a);
+    saw.appendChild(probe);
+    asmRoot.appendChild(saw);
+    wdSlab=rig; wdProbe=probe; wdWing=wing; wdSkewTan=tan; wdSawTop=wrapTop; wdCutX=cutX; wdProbeCx=bandW/2;
+    // 收尾两拍：末字 lockT 落定 → 驻留 WD_DWELL（双色底座压住字脚）→ 槽带尾巴向下滑出裁框（WD_EXIT），
+    // 左翼反向补位留在列底当垫块。exitExtra = 刀口从落定位置再走多远，槽带最高角（右端）才完全出框。
+    const lastW=wdItems[n-1];
+    wdExitT0=lastW.lockT; wdExitTo=lastW.to; wdExitExtra=Math.max(0, (wrapBot+edgeRise)-lastW.to);
+    wdTop0=wdItems[0].from; wdProbeEnd=wrapBot-fsPx*WD_PROBE_H-2; wdT0=wdItems[0].s;
+    const ty0=wdTop0-wdSawTop-cutX*tan;
+    const tx0='translate(0px,'+ty0.toFixed(2)+'px) skewY('+WD_SKEW+'deg)';
+    rig.style.transform=tx0; wdSlabTx=tx0;
+    const pty0=wdTop0-wdSawTop-wdProbeCx*tan;
+    const ptx0='translate(0px,'+pty0.toFixed(2)+'px) skewY('+WD_SKEW+'deg)';
+    probe.style.transform=ptx0; wdProbeTx=ptx0;
+  }else{
+    mold.remove();   // 无字级时间（未开唱/数据缺失）：不放槽带，整句实心直接可见
+  }
+}
+/* wedge 独立绘制：算刀口（槽带上缘）在字列中心处的 y，逐帧只写锯子刚体一个 transform
+   （两块四边形同属一个刚体）。字不做形变，缓存不变不写。 */
+function asmPaintWedge(p){
+  const sec=asmSection(p);
+  if(sec==='outro') outroTitleTick(p);     // 尾奏 > 5 秒：歌名侧标落款（复用前奏 #asmPrelude）
+  let outOp=1;
+  if(sec==='outro' && vocalEnd>0){
+    const dt=p-vocalEnd;
+    if(outroTitleEligible()){
+      outOp=1-Math.max(0, Math.min(1, dt/OUTRO_FADE_TITLE));
+    }else{
+      const f1=Math.max(0, Math.min(1, dt/OUTRO_WINDOW));
+      outOp=1-f1*0.92;
+      if(dt>OUTRO_SINK_AT){
+        const k=Math.max(0, Math.min(1, (dt-OUTRO_SINK_AT)/OUTRO_SINK_DUR));
+        outOp*=(1-k);
+      }
+    }
+  }
+  if(wdSlab){
+    const n=wdItems.length;
+    let yc=0;
+    if(n){
+      let cur=-1;
+      for(let i=0;i<n;i++){ if(wdItems[i].s<=p) cur=i; else break; }
+      if(cur<0){ yc=wdTop0; }            // 还没唱到：刀口在句首，整句坐在槽带里当空心模
+      else{
+        {
+          const it=wdItems[cur];
+          const eta=p-it.s;
+          let baseY;
+          if(it.long){
+            // 锯齿慢锯：一整字时值分 N 轮；每轮「快劈（进度只在劈下时推进）→ 停 → 慢回抽 → 停」，
+            // 刀线在【当前进度】上叠一个 ±摆幅的锯齿波，所以卡住的字能看到刀线来回锯；
+            // 首尾用包络把摆幅收掉，保证与前后锁死位置衔接不跳。
+            const span=it.sawSpan;
+            if(eta>=span){ baseY=it.to; }
+            else{
+              const N=it.strokes, P=span/N;
+              const k=Math.min(N-1, Math.floor(eta/P));
+              const f=(eta-k*P)/P;
+              let adv;
+              if(f<WD_SAW_CUT){ const u=f/WD_SAW_CUT; adv=k+1-(1-u)*(1-u); }
+              else adv=k+1;
+              let y=it.from+it.dist*(adv/N);
+              let w;
+              if(f<WD_SAW_CUT){ const u=f/WD_SAW_CUT; w=-0.3+1.0*(1-(1-u)*(1-u)); }
+              else if(f<WD_SAW_HOLD) w=0.7;
+              else if(f<WD_SAW_BACK){ const u=(f-WD_SAW_HOLD)/(WD_SAW_BACK-WD_SAW_HOLD); w=0.7-1.0*(u*u*(3-2*u)); }
+              else w=-0.3;
+              const uu=(k+f)/N;
+              const env=Math.max(0, Math.min(1, uu/0.04, (1-uu)/0.08));
+              baseY=y+it.sawAmp*env*w;
+            }
+          }else{
+            // 短字棘轮一刀：easeOut 劈下 → 过冲到 to+ov → 平滑回锁
+            if(eta<it.hit){
+              const q=eta/it.hit;
+              if(q<0.45){
+                const u=q/0.45;
+                baseY=it.from+(it.dist+it.ov)*(1-(1-u)*(1-u)*(1-u));
+              }else{
+                const u=(q-0.45)/0.55;
+                baseY=it.to+it.ov*(1-(u*u*(3-2*u)));
+              }
+            }else baseY=it.to;
+          }
+          // 尾段预抽：到下一个字头前 pre 秒里刀线上提 lift（下一个字的 from 正是 to-lift，衔接不跳）
+          if(it.pre>0 && eta>=it.d-it.pre){
+            const u=Math.min(1,(eta-(it.d-it.pre))/it.pre);
+            baseY=it.to-it.lift*(1-(1-u)*(1-u));
+          }
+          yc=baseY;
+        }
+      }
+    }
+    // 收尾两拍：末字落定（双色底座压住字脚）→ 驻留 WD_DWELL → 槽带尾巴向下滑出裁框（ease-in），
+    // 左翼在刚体里反向补位 stay 在列底，露出那块黑白垫块。回拖到驻留前自动复原。
+    let exitAdv=0;
+    if(wdExitExtra>0 && p>wdExitT0+WD_DWELL){
+      const u=Math.min(1, (p-wdExitT0-WD_DWELL)/WD_EXIT);
+      exitAdv=wdExitExtra*u*u;
+      yc=wdExitTo+exitAdv;
+    }
+    if(wdWing){
+      const wtx=(exitAdv>0)?('translate(0px,'+(-exitAdv).toFixed(2)+'px)'):'translate(0px,0px)';
+      if(wtx!==wdWingTx){ wdWingTx=wtx; wdWing.style.transform=wtx; }
+    }
+    // 入场「先伸出去」：探刀从列顶快速探到列底再弹回顶部（新句出现起算，不依赖 t0 之前的提前量）
+    if(wdProbe){
+      const ps=wdT0-WD_PRE_LEAD, dur=WD_PROBE;
+      let pt=null;
+      if(p>=ps && p<ps+dur){
+        const u=(p-ps)/dur;
+        if(u<WD_PROBE_DOWN){
+          const q=u/WD_PROBE_DOWN;
+          pt=wdTop0+(wdProbeEnd-wdTop0)*(1-(1-q)*(1-q)*(1-q));
+        }else{
+          const q=(u-WD_PROBE_DOWN)/(1-WD_PROBE_DOWN);
+          const e=q*q*(3-2*q);
+          pt=wdTop0+(wdProbeEnd-wdTop0)*(1-e);
+        }
+      }
+      if(pt===null){
+        if(wdProbe.style.display!=='none') wdProbe.style.display='none';
+      }else{
+        if(wdProbe.style.display==='none') wdProbe.style.display='block';
+        const pty=pt-wdSawTop-wdProbeCx*wdSkewTan;
+        const ptx='translate(0px,'+pty.toFixed(2)+'px) skewY('+WD_SKEW+'deg)';
+        if(ptx!==wdProbeTx){ wdProbeTx=ptx; wdProbe.style.transform=ptx; }
+      }
+    }
+    const ty=yc-wdSawTop-wdCutX*wdSkewTan;
+    const tx='translate(0px,'+ty.toFixed(2)+'px) skewY('+WD_SKEW+'deg)';
+    if(tx!==wdSlabTx){ wdSlabTx=tx; wdSlab.style.transform=tx; }
   }
   asmRoot.style.opacity=outOp.toFixed(3);
 }
@@ -8617,6 +9540,8 @@ function asmPaint(p){
   if(asmTemplate==='flipdown'){ asmPaintFlipDown(p); return; }        // 翻板下落：独立一套绘制，不进通用循环
   if(asmTemplate==='filmgate'){ asmPaintFilmGate(p); return; }        // 胶片跳帧：独立一套绘制，不进通用循环
   if(asmTemplate==='squashpop'){ asmPaintSquashPop(p); return; }      // 压缩弹开：独立一套绘制，不进通用循环
+  if(asmTemplate==='stretch'){ asmPaintStretch(p); return; }          // 长体先立：独立一套绘制，不进通用循环
+  if(asmTemplate==='wedge'){ asmPaintWedge(p); return; }              // 斜楔劈列：独立一套绘制，不进通用循环
   const sec=asmSection(p);
   if(sec==='outro') outroTitleTick(p);   // 尾奏 > 5 秒：歌名侧标落款（复用前奏 #asmPrelude）
   // 唱前渐进：p 越接近 vocalStart，词越往列位「半位」靠拢待命
@@ -9091,6 +10016,45 @@ const SP_SHOCK_AMP=0.12;     // 纵向压缩幅度（0.12 ≈ 第一个波谷压
 const SP_SHOCK_DECAY=4.2;    // 指数衰减系数（越大停得越快）
 const SP_SHOCK_OMEGA=20;     // 角频率（rad/s）：π/(2ω)=0.079s 到波谷，一圈约 0.314s
 const SP_SHOCK_DUR=0.62;     // 单字余震时长（秒），之后回 1（约两轮衰减）
+const ST_STRETCH=1.9;    // stretch 长体：无正文可依时（lh=0）的回退拉伸倍率（不再当前缀下限；短句时前缀按正文列高压短）
+const ST_NARROW=0.92;    // stretch 长体：前缀字形横向收窄比例（比例更接近长体铅字）
+const ST_STRETCH_MAX=3.4;// stretch 前缀列拉满整句时的单字纵向拉伸上限（防单字拉成不可读的条码）
+// 前缀格高：cellH = min(fs*ST_STRETCH_MAX, lh/n)。lh/n 小于自然长体时不保底、按 lh/n 压短，前缀列高始终=正文列高（除封顶情形）。
+const ST_FADE=0.16;      // stretch 正文普通词唱到后的淡入时长（秒）
+const ST_SLIDE=1.25;     // stretch 正文词入场：从右侧滑入的起始位移（em，正值=在列右侧，向左滑到位）
+const ST_SLIDE_DAMP=16;  // 滑入回正弹簧衰减 λ（1/s）
+const ST_SLIDE_FREQ=21;  // 滑入回正弹簧角频率 ω（rad/s）：过零后反向轻微过冲再回正（首峰约 -9% 位移≈2.5px，不压到左列）
+const ST_NOTE_OP=0.14;   // stretch 副歌括号旁注：背景淡字常态不透明度（整串竖排拉/压到两列包围盒，垫在两列后方）
+const ST_NOTE_PEAK=0.30; // stretch 副歌括号旁注：被唱到时轻微发亮的峰值不透明度
+const ST_NOTE_ATTACK=0.08;// 发亮上升时间（秒）
+const ST_NOTE_DECAY=0.28; // 发亮回落时间常数（秒，指数衰减回 ST_NOTE_OP）
+const ST_GAP=0.12;       // stretch 前缀独立列与正文列的水平间隙（em，紧贴）
+/* —— wedge（斜楔劈列）：未唱部分被第二主色剪影条盖住（上缘固定斜率斜线=斜楔），字头一刀硬劈、长音锯齿慢锯 —— */
+const WD_PRE_LEAD=0.05;  // 新句到达提前量（秒）：与 Swift 换句判定一致（t0-0.05 才推新句），探刀从这里起算
+const WD_PROBE=0.34;     // 入场「先伸出去」探刀单程总时长（秒：下探 + 回位）
+const WD_PROBE_DOWN=0.55;// 探刀：下探占时比例（其余为回位）
+const WD_PROBE_H=0.50;   // 探刀条厚度（em）
+const WD_STROKE=0.05;    // 空心模子层描边宽度（em，按字号换算成 px）
+const WD_SKEW=-9;        // 刀口斜切角（度；负=右高左低，斜线从左上划向右下）
+const WD_SIDE=0.12;      // 槽带比字列左右各多出的宽度（em；fs22 时约 2.6px≈2pt）
+const WD_WING=0.46;      // 左翼（黑白印版）向左伸出槽带的宽度（em）
+const WD_STEP=0.26;      // 左翼上沿比刀口低的高度（em，恒定平行）
+const WD_TAIL=1.50;      // 槽带/左翼在列底下多留的尾巴高度（em）：收尾停靠时的双色底座；裁框底 = 列底 + 此值
+const WD_DWELL=0.09;     // 收尾停靠：末字吐完后刀口在字脚驻留的时长（秒，双色底座压住字脚这一拍）
+const WD_LUM=0.5;        // 左翼取黑白的明暗阈值：主色相对亮度 ≥ 此值→白翼，否则黑翼
+const WD_EXIT=0.17;      // 收尾收刀：停靠后槽带尾巴向下滑出裁框的时长（秒，ease-in 加速；左翼留在列底当垫块）
+const WD_HIT=0.11;       // 短字一刀劈开的行程时长上限（秒）
+const WD_OVER=0.20;      // 劈开过冲深度（em，短字专用；同时不超过字程的 22%）
+const WD_PRE=0.035;      // 字头前的预抽时长（秒，刀线先回缩一点再劈）
+const WD_LIFT=0.09;      // 预抽回缩高度（em）
+const WD_LONG_MULT=1.6;  // 长音判定：该字时值 > 句内中位时值 × 此倍率
+const WD_LONG_MIN=0.55;  // 长音判定：且至少超过此秒数
+const WD_LONG_ABS=1.2;   // 长音判定：或绝对时值 ≥ 此秒数（整句都拖长时也认）
+const WD_SAW_P=0.40;     // 锯齿慢锯：一轮往复的基准周期（秒；按字时值取整成轮数，至少 2 轮）
+const WD_SAW_AMP=0.34;   // 锯齿慢锯：刀线往复摆幅（em；围绕当前进度上下锯，卡住的字才看得见「来回」）
+const WD_SAW_CUT=0.36;   // 一轮内：下劈（同时推进进度）占时比例（0→此值）
+const WD_SAW_HOLD=0.50;  // 一轮内：下劈后停到此刻
+const WD_SAW_BACK=0.86;  // 一轮内：回抽到此刻完成（HOLD→BACK 为回抽段）
 const FG_FLASH=0.34;     // filmgate 胶片跳帧：唱到后过曝闪 + 本色提亮的总时长（秒）
 const FG_DIM=0;         // filmgate 未唱本色层不透明度：0=完全隐藏（唱到才出现）
 const FG_BURN_RISE=0.08; // filmgate 关键词「烧白」：唱到后升到纯白实心 + 本色立住的时长（秒）
@@ -9446,10 +10410,12 @@ function render(s){
   kwE2=(typeof s.kwE2==='number')?s.kwE2:-1;
   const idx=(typeof s.idx==='number')?s.idx:-1;
   const cont=(idx>=0 && lastIdx>=0 && idx===lastIdx+1);
+  const prevIdx=lastIdx;
   lastIdx=idx;
-  // 相邻重复检测：当前句与上一句原文完全相同 → 聚集排版在左下生成淡色回声
+  // 相邻重复检测：当前句与上一句原文完全相同（且是另一句 idx，排除同句重渲染）→
+  // 走「定格回声 · 同模板原地重播」的专用处理。
   const curText=s.cur||'';
-  echoLine=(curText!=='' && curText===lastCurText);
+  echoLine=(curText!=='' && curText===lastCurText && idx>=0 && prevIdx>=0 && idx!==prevIdx);
   lastCurText=curText;
   kwwCurIdx=idx; kwwCurText=curText; kwwNextText=(typeof s.next==='string')?s.next:'';
   flcCurIdx=idx; flcCurText=curText; flcNextText=(typeof s.next==='string')?s.next:'';
@@ -9457,10 +10423,21 @@ function render(s){
   // Swift 只在 idx 变化时才 push render，所以这里每一次进来都是「换到新句」，
   // 直接重挑即可（不再用 cont 判断——cont 恒为 true，会卡在初始模板上）。
   if(layoutMode==='assemble'){
-    // 相邻重复句：上一句是 kwwall / flingcard 且本句文本完全相同 → 保持同一模板，原地重播逐词倾斜
-    //（不换句、不推镜）。
-    if(echoLine && asmPrevTemplate==='kwwall'){ setAsmTemplate('kwwall'); }
-    else if(echoLine && asmPrevTemplate==='flingcard'){ setAsmTemplate('flingcard'); }
+    asmEchoMode=false;
+    // 相邻重复句（与上一句原文完全相同）——单独处理：
+    // · kwwall / flingcard 保持原样：同模板原地重播逐词倾斜，不叠回声层（它们有自己的持久层）；
+    // · 其余模板走通用「定格回声 · 同模板原地重播」：不重抽模板、不走甩镜/彩蛋，
+    //   上一句成品在换句时定格克隆进回声层（左移下沉淡化），本句在右缘原列位重演同一模板。
+    // 注意：此处「上一句的模板」是 asmTemplate（asmPrevTemplate 已被上一句 pick 更新成再前一句）。
+    if(echoLine && asmTemplate==='kwwall'){ setAsmTemplate('kwwall'); }
+    else if(echoLine && asmTemplate==='flingcard'){ setAsmTemplate('flingcard'); }
+    else if(echoLine){
+      const prevTpl=asmTemplate;
+      setAsmTemplate(prevTpl);          // asmPrevTemplate 对齐 prevTpl → asmWhipBetween=false
+      sameRun=(lastAsmTemplate===prevTpl)?sameRun+1:1;
+      lastAsmTemplate=prevTpl;
+      asmEchoMode=true;
+    }
     // 每首歌第一句（idx===0，唱前段就是这一句）：优先从 intro 池挑（片头模板 flow），
     // 池空时回退固定 kwcard（ASM_FIRST）。
     else if(idx===0 && ASM_POOL.intro && ASM_POOL.intro.length){ pickAsmTemplate('intro'); }
