@@ -1504,3 +1504,40 @@ Avenir Next Condensed / 兰亭黑字体、同列位居中、同格式）。**已
 - `ASM_POOL.chorus` 末尾追加 `'filmgate'` → 11 项（洗牌袋每轮各一次，≈ 9.09%）；主歌 8 项不变。
 - 验证（/tmp/fgpool）：副歌 3300 次 → 11 项各 300、filmgate 0.0909；3000 次连抽 `maxRun=2`、triples=0；
   主歌 2000 次 filmgate 250（0.125）、8 项齐全。node --check、`./build.sh` 通过，源/安装包 sha256 一致 `c06a425e…`。
+
+## 二十七、压缩弹开 squashpop（2026-12-31，新模板·已定稿）
+
+- **定位**：主歌用，突出「词的显现方式」，只用 2D 平面运动（不做 3D 翻转/透视，那是 flipup/flipdown 的地盘）。
+  备选比较过：切片合拢（硬边条纹错位→对齐）、压缩弹开（squash & pop）、字距收拢（tracking collapse，太安静）、描边勾线（成本高且贴 hollowline）、噪点凝聚（中文笔画会糊）。
+  选了**压缩弹开**：纯缩放形变、起落跟拍最贴、开销最低。
+- **结构**：竖排流式容器 `.sp-line`（列位同正文列：贴右缘字列中心线、垂直居中；括号旁注不进正文）；
+  每个非空格 token 一个 `.sp-ch`，内含 `.sp-glyph`（字形，缩放弹开）；空格 `.sp-sp` 占位。
+- **动作**（由 `asmPaintSquashPop(p)` 逐帧按播放位置算，暂停冻住、回拖复原；入场交给甩镜）：
+  未唱 = 字形 `opacity:0` + 压扁态 `scale(1+(1-SP_FLAT)·SP_X, SP_FLAT)`；
+  唱到 = `SP_POP` 秒内前 `SP_FADE` 进度淡入，同时阻尼弹簧
+  `s(k)=1-(1-SP_FLAT)·e^(-SP_DAMP·k)·cos(SP_OMEGA·k)`；`scaleX=1+(1-s)·SP_X` 反向补偿；
+  停稳 = 普通词主色 / 关键词第二主色（两色反向，同 flipdown / halftone）；单色封面按 HSL+180° 推互补色。
+- **方向变更记录**：初版「未唱 = 字格中心一枚胶囊横条待命（`.sp-bar`）」，绪实机看后认为横线不如图形凭空出现，
+  改为**未唱完全不可见、唱到凭空冒出并弹开**：整套 `.sp-bar`（CSS / 构建 / 绘制 / clone 样式）删除，
+  `SP_FLAT` 0.08→0.04（从一点弹出而不是一条线），新增 `SP_FADE=0.10`（≈0.05s 淡入）。
+- **常量**：`SP_POP=0.52`、`SP_FLAT=0.04`、`SP_X=0.16`、`SP_DAMP=5.5`、`SP_OMEGA=9.2`、`SP_FADE=0.10`（常量区 `FD_RIM` 后）。
+- **接入点**：`asmShouldWhip()`、`asmClear` 两处选择器、writing-mode 固化列表、彩蛋改色跳过（同 filmgate）、
+  `asmBuild` / `asmPaint` 分派、`asmWhip` clone 列表；CSS 主块 + `#asmDissolve / #asmEggLayer` clone 基础样式。
+- **验证**：无头 Edge 1440×900 逐帧采样：未唱 `scaleY .04 / op 0`；`+0.01s op .096`；`+0.04s op .385`；
+  `+0.10s op .962`；过冲 `scaleY 1.146`；回压 `.9775`；停稳 `1`；回拖复原；8 句混排 `err=[]`；克隆保留竖排双色；`node --check` 通过。
+- **状态**：已定稿。`ASM_DEV_LOCK` 已删；`ASM_POOL.chorus` 12 项（追加 `squashpop`，主歌池不加）；余震概率 `const SP_SHOCK_P=0.18` 固化。预览 `previews/squashpop_*.png`（未进 git）。
+
+## 二十八、甩镜彩蛋方向 8 向 → 6 向（2026-12-31）
+
+- **问题**：彩蛋留屏的旧句按 8 向（含纯上/下 `[0,-1]` `[0,1]`）挪开时，竖排字列纵向挪开后仍在同一列，残影与下一句字列大面积重合。
+- **改动**：`asmWhip` 方向可行性候选 `cands` 改为 `DIRS.filter(dd=>dd[0]!==0).map(...)`，彩蛋只留左右 + 四对角 6 向；
+  普通甩镜仍 8 向；可见面积 ≥30% 的门槛与兜底（全不过就取可见面积最大者）不变；连续彩蛋沿用上次方向不变。
+- **验证**：固定种子 300 次换句（normal 142 / egg 79 / throw 79），79 次彩蛋方向中纯上下 0 次；`err=[]`。
+
+### 二十七·补1：彩蛋「余震」（整列拨弦波，2026-12-31）
+
+- **方向**：从压缩弹开母题延伸的句内彩蛋——整句停稳后若抽中，整列像被拨了一下的弹簧，自末字向首字传一道衰减压缩波；不加 DOM/滤镜，只在停稳态逐帧改字形 `scaleY`。
+- **常量**：`SP_SHOCK_P=0.18`（`let`，概率）、`SP_SHOCK_DELAY=0.10`、`SP_SHOCK_STAGGER=0.045`、`SP_SHOCK_AMP=0.12`、`SP_SHOCK_DECAY=4.2`、`SP_SHOCK_OMEGA=20`、`SP_SHOCK_DUR=0.62`。
+- **触发/波形**：`asmBuildSquashPop` 末尾每句抽一次 `spShockOn`；`asmPaintSquashPop` 停稳态按 `tau=p-(shockBase+DELAY+(n-1-i)*stag)` 算 `s=1-A·e^(-λτ)·sin(ωτ)`，横向 `sx=1+(1-s)·SP_X`；波谷 0.914 → 峰 1.045 → 谷 0.977 → 峰 1.012 → 0.62s 回 1。`shockBase=max(sD+SP_POP)`；`avail=nextT0-0.02-(shockBase+DELAY)-DUR`，不足 0.05s 本句不演，否则压小 `stag=min(STAGGER, avail/(n-1))` 保证播完。
+- **调试（已固化删除）**：JS `setSpShockP(v)`、Swift 菜单「外观→压缩弹开余震概率」（`spShockPct`）均已从正式代码清除；概率写死 `const SP_SHOCK_P=0.18`。
+- **验证**：逐帧采样 dip 0.9137 / peak 1.0445 传波顺序正确、回拖重放一致；概率 0 无波；句尾不够自动跳过；120 次命中 22（0.183）；`err=[]`、`node --check`、`swiftc -typecheck`、`./build.sh` 通过。

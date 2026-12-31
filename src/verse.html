@@ -1408,6 +1408,37 @@ body[data-flc-zoom="1"][data-asm-template="flingcard"] #asm .flowline{opacity:0 
 #asmDissolve .fd-line .fd-txt, #asmEggLayer .fd-line .fd-txt{visibility:hidden;}
 #asmDissolve .fd-line .fd-rim, #asmEggLayer .fd-line .fd-rim{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;background:currentColor;border-radius:inherit;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:100% 100%;mask-size:100% 100%;}
 /* ==========================================================================
+   聚集·动作模板「压缩弹开」（内部标识 squashpop · action/squash-pop · chorus）
+   —— 整句放进 .sp-line 竖排流式容器（列位同正文列：贴右缘字列中心线、垂直居中）。
+   —— 每个非空格 token = .sp-ch，内含 .sp-glyph（字形，缩放弹开）。
+      未唱 = 字形完全隐藏（opacity 0 + 压扁态），画面上不占任何可见元素，整句在等待中逐词出现；
+      唱到 = SP_POP 秒内字形凭空冒出（前 SP_FADE 进度淡入），并按阻尼弹簧弹开：
+      scaleY 从压扁态过冲 ~1.14 → 回压 ~0.98 → 1，scaleX 反向补偿（压扁时略宽、过冲时略窄）；
+      停稳 = 普通词主色 / 关键词第二主色（关键词两色反向，同 flipdown/halftone）。
+      全部由 asmPaintSquashPop 按播放位置逐帧驱动（暂停冻住、回拖复原）；入场交给甩镜。
+   ========================================================================== */
+#asm .sp-line{
+  position:absolute;left:0;top:0;
+  writing-mode:vertical-rl;text-orientation:mixed;
+  font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
+  font-size:var(--fs,22px);font-weight:600;letter-spacing:.08em;line-height:1.15;
+  white-space:nowrap;pointer-events:none;z-index:10;}
+#asm .sp-line .sp-ch{position:relative;display:inline-block;font-weight:600;}
+#asm .sp-line .sp-ch.sp-wd{font-weight:700;letter-spacing:0;}
+#asm .sp-line .sp-glyph{display:inline-block;transform-origin:50% 50%;will-change:transform,opacity;}
+#asm .sp-line .sp-sp{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
+/* 甩镜 clone 到消散层/彩蛋层后的基础样式（保持竖排与字形结构；逐词 transform/颜色/透明度随 clone 内联保留） */
+#asmDissolve .sp-line, #asmEggLayer .sp-line{
+  position:absolute;left:0;top:0;white-space:nowrap;
+  writing-mode:vertical-rl;text-orientation:mixed;
+  font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
+  font-size:var(--fs,22px);font-weight:600;letter-spacing:.08em;line-height:1.15;
+  pointer-events:none;}
+#asmDissolve .sp-line .sp-ch, #asmEggLayer .sp-line .sp-ch{position:relative;display:inline-block;font-weight:600;}
+#asmDissolve .sp-line .sp-ch.sp-wd, #asmEggLayer .sp-line .sp-ch.sp-wd{font-weight:700;letter-spacing:0;}
+#asmDissolve .sp-line .sp-glyph, #asmEggLayer .sp-line .sp-glyph{display:inline-block;transform-origin:50% 50%;}
+#asmDissolve .sp-line .sp-sp, #asmEggLayer .sp-line .sp-sp{display:inline-block;vertical-align:top;letter-spacing:0;color:transparent;}
+/* ==========================================================================
    聚集·动作模板「胶片跳帧」（内部标识 filmgate · action/film-gate · chorus）
    —— 整句放进 .fg-line 竖排流式容器（列位同正文列：贴右缘字列中心线、垂直居中）。
       容器里的 .fg-reel 承担「放映机片门」的整列动作：帧抖（translate 阶梯微跳，
@@ -3981,10 +4012,10 @@ let asmTemplate='base';
 // 各段落可用的模板池；段落名取自 s.section（intro/verse/chorus/outro），
 // 未列出的段落一律回退到「通用池」（只有 base）。
 // 主歌/副歌不随机 base；base 只保留在 any 通用兜底池。
-// anim/glitch/kwglow 只在副歌；flingcard、filmgate 主歌副歌都入池。
+// anim/glitch/kwglow 只在副歌；flingcard、filmgate 主歌副歌都入池；squashpop 只在副歌。
 const ASM_POOL={
   verse:['hollowline','kwback','kwcard','flingcard','offsetghost','odometer','halftone','filmgate'],
-  chorus:['kwback','anim','glitch','kwcard','kwglow','hollowline','flingcard','duotone','halftone','flipdown','filmgate'],
+  chorus:['kwback','anim','glitch','kwcard','kwglow','hollowline','flingcard','duotone','halftone','flipdown','filmgate','squashpop'],
   intro:['flow'],
   outro:['flow'],
   any:  ['base','kwback','kwcard','hollow']
@@ -4092,7 +4123,7 @@ function pickAsmTemplate(section){
 //   这两个没有专属消散的模板（否则它们同模板换句会硬切闪空）。其余模板（hollow/anim/
 //   glitch/kwback）有各自的特色消散，同模板换句时保留，不甩镜。
 function asmShouldWhip(){
-  return asmTemplate==='kwglow' || asmWhipBetween || asmTemplate==='base' || asmTemplate==='kwcard' || asmTemplate==='hollowline' || asmTemplate==='flow' || asmTemplate==='duotone' || asmTemplate==='offsetghost' || asmTemplate==='odometer' || asmTemplate==='halftone' || asmTemplate==='flipup' || asmTemplate==='flipdown' || asmTemplate==='filmgate';
+  return asmTemplate==='kwglow' || asmWhipBetween || asmTemplate==='base' || asmTemplate==='kwcard' || asmTemplate==='hollowline' || asmTemplate==='flow' || asmTemplate==='duotone' || asmTemplate==='offsetghost' || asmTemplate==='odometer' || asmTemplate==='halftone' || asmTemplate==='flipup' || asmTemplate==='flipdown' || asmTemplate==='filmgate' || asmTemplate==='squashpop';
 }
 
 function asmRnd(seed){
@@ -4297,8 +4328,9 @@ function asmClear(){
     const prevPhase = asmLastPhase;   // 上一次换句的彩蛋阶段（连续彩蛋判定用；判完再更新）
     // 方向 / 位移：
     // · 普通甩镜：沿用原 8 方向 d（含 0.7 对角分量）× whipGap。
-    // · 彩蛋留屏：用「单位方向」× 统一长度 eggGapX——横/纵/对角线位移长度一致
-    //   （修正原先纵向只有 12%、旧句几乎盖在原地与新句大面积叠字的问题）。
+    // · 彩蛋留屏：用「单位方向」× 统一长度 eggGapX——横/对角线位移长度一致。
+    //   彩蛋只取 6 向：剔除纯上/下（[0,-1]/[0,1]）。竖排字列沿纵向挪开后仍在同一列上，
+    //   留屏残影会和新句字列大面积重合；横向/对角 6 向能把残影让到字列旁边。
     // · 连续彩蛋：上一句刚把彩蛋句甩出（上次阶段 throw）、本句又抽中 → 沿用上次彩蛋方向，
     //   残影像沿同一条轨迹接着漂；throw 甩出残影时也沿原方向继续（轨迹一致）。
     const dLen=Math.hypot(d[0], d[1])||1;
@@ -4312,7 +4344,7 @@ function asmClear(){
         // 与 clone 同一批元素的 union rect（此刻旧句还在原位未清）。
         const L=base*eggGapX;
         let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;
-        asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line').forEach(el=>{
+        asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line, .sp-line').forEach(el=>{
           const r=el.getBoundingClientRect();
           if(r.width<2||r.height<2) return;
           if(r.left<bx0) bx0=r.left; if(r.top<by0) by0=r.top;
@@ -4324,7 +4356,8 @@ function asmClear(){
           // 否则会误判成「稍一移动就大幅出屏」。
           const a0=Math.max(0,Math.min(VW,bx1)-Math.max(0,bx0))*Math.max(0,Math.min(VH,by1)-Math.max(0,by0));
           if(a0>0){
-            const cands=DIRS.map(dd=>{ const l=Math.hypot(dd[0],dd[1])||1; return [dd[0]/l, dd[1]/l]; });
+            // 彩蛋排除纯上下方向（dd[0]===0）：竖排字列纵向挪开仍与下一句同列重合
+            const cands=DIRS.filter(dd=>dd[0]!==0).map(dd=>{ const l=Math.hypot(dd[0],dd[1])||1; return [dd[0]/l, dd[1]/l]; });
             const vis=cands.map(c=>{
               const x0=Math.max(0,bx0+c[0]*L), y0=Math.max(0,by0+c[1]*L);
               const x1=Math.min(VW,bx1+c[0]*L), y1=Math.min(VH,by1+c[1]*L);
@@ -4353,7 +4386,7 @@ function asmClear(){
     // kwcard 用 .kwcard-line 流式竖排容器，整句作为一个整体 clone（词坐标由浏览器排版，
     // 不能拆成 .kw 单词），甩镜时给容器平推即可。
     asmWhipPrev=[];
-    asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line').forEach(el=>{
+    asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line, .sp-line').forEach(el=>{
       const g=el.cloneNode(true);
       if(el.classList && el.classList.contains('fg-line')){
         // 漏光扫条是句内 overlay，不带进消散层/彩蛋层（否则定格成一条挂着的亮带）
@@ -4366,7 +4399,7 @@ function asmClear(){
       // 塌回横向，残留英文词会横过来。kwback 的关键词大字同理（且还会进彩蛋留屏层 #asmEggLayer），
       // 这里内联固化竖排，残留句保持原侧躺姿态不塌。
       // .note 的 writing-mode 因模板而异（kwglow 是横排暗管、其余竖排），不能写死，取 computed。
-      if(g.classList && (g.classList.contains('kwback') || g.classList.contains('fg-line') || g.classList.contains('kwcard-line') || g.classList.contains('hollowline-line') || g.classList.contains('flowline') || g.classList.contains('duo-line') || g.classList.contains('og-line') || g.classList.contains('od-line') || g.classList.contains('ht-line') || g.classList.contains('fu-line') || g.classList.contains('fd-line') || g.classList.contains('note'))){
+      if(g.classList && (g.classList.contains('kwback') || g.classList.contains('fg-line') || g.classList.contains('kwcard-line') || g.classList.contains('hollowline-line') || g.classList.contains('flowline') || g.classList.contains('duo-line') || g.classList.contains('og-line') || g.classList.contains('od-line') || g.classList.contains('ht-line') || g.classList.contains('fu-line') || g.classList.contains('fd-line') || g.classList.contains('sp-line') || g.classList.contains('note'))){
         const wm=getComputedStyle(el).writingMode;
         const to=getComputedStyle(el).textOrientation;
         if(wm) g.style.writingMode=wm;
@@ -4622,7 +4655,7 @@ function asmWhipAnimate(){
       // 每个元素自身的 transform，才能安全搬走并让 egg 层保持在落点。
       // 是否改染第二色：彩蛋命中后单独按 eggRecolorP 抽一次（不再必定改色）；
       // 整句同一次判定，duotone 自己两色按词交替，跳过。
-      const recolorEgg = (eggPrevTpl!=='duotone' && eggPrevTpl!=='offsetghost' && eggPrevTpl!=='odometer' && eggPrevTpl!=='halftone' && eggPrevTpl!=='flipup' && eggPrevTpl!=='flipdown' && eggPrevTpl!=='filmgate') && (Math.random()<eggRecolorP);
+      const recolorEgg = (eggPrevTpl!=='duotone' && eggPrevTpl!=='offsetghost' && eggPrevTpl!=='odometer' && eggPrevTpl!=='halftone' && eggPrevTpl!=='flipup' && eggPrevTpl!=='flipdown' && eggPrevTpl!=='filmgate' && eggPrevTpl!=='squashpop') && (Math.random()<eggRecolorP);
       prev.forEach(el=>{
         const cur=el.style.transform;
         // 甩镜位移必须「prepend 到最前」，而不是 append 到末尾：
@@ -4775,6 +4808,11 @@ function asmBuild(){
   // filmgate（胶片跳帧）：独立竖排流式排版，不走下方通用 loop
   if(asmTemplate==='filmgate'){
     asmBuildFilmGate(baseX, base, metaIdx);
+    return;
+  }
+  // squashpop（压缩弹开）：独立竖排流式排版，不走下方通用 loop
+  if(asmTemplate==='squashpop'){
+    asmBuildSquashPop(baseX, base, metaIdx);
     return;
   }
   // odometer（滚轮停字）：独立竖排流式排版，不走下方通用 loop
@@ -5817,6 +5855,143 @@ function asmPaintFlipDown(p){
         Math.round(w.fdScU[1]+(w.fdScL[1]-w.fdScU[1])*t)+','+
         Math.round(w.fdScU[2]+(w.fdScL[2]-w.fdScU[2])*t)+')';
       w.card.style.opacity=(FD_DIM+(1-FD_DIM)*Math.min(1,k/0.35)).toFixed(3);
+    }
+  }
+  asmRoot.style.opacity=outOp.toFixed(3);
+}
+/* —— squashpop（压缩弹开）——
+   独立基础排版：整句放进自己的竖排流式容器 .sp-line（列位同正文列：贴右缘字列中心线、
+   垂直居中）；每个非空格 token 一个 .sp-ch，内含 .sp-glyph（字形）。
+   两色 = 封面主题色（_kwRGB）+ 第二主色（_kwRGB2）；单色封面按主色 HSL+180° 推互补色。
+   未唱 = 字形 opacity 0 + 压扁态，画面上完全不可见（无占位条）；
+   唱到 = 字形凭空冒出（SP_FADE 内淡入）并从压扁态按阻尼弹簧弹开（过冲 ~1.14 → 回压 ~0.98 → 1），
+   scaleX 反向补偿；停稳普通词主色 / 关键词第二主色。
+   入场全交给甩镜（钉列位），paint 逐帧驱动（暂停冻住、回拖复原）。 */
+let spShockOn=false;     // 本句是否抽中彩蛋「余震」（build 时按 SP_SHOCK_P 抽一次，paint 只读）
+function asmBuildSquashPop(baseX, base, metaIdx){
+  const cs=getComputedStyle(document.documentElement);
+  const solidOf=c=>'rgb('+Math.round(c[0])+','+Math.round(c[1])+','+Math.round(c[2])+')';
+  const a=(_kwRGB&&_kwRGB.length===3)?_kwRGB:(parseRgbStr(cs.getPropertyValue('--awc1').trim())||[255,255,255]);
+  let b=(_kwRGB2&&_kwRGB2.length===3)?_kwRGB2:null;
+  if(!b){
+    const hsl=rgb2hsl(a);
+    b=stdHsl2rgb(hsl[0]+180, hsl[1], hsl[2]);
+  }
+  const fsPx=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs'))||22;
+  const initSx=(1+(1-SP_FLAT)*SP_X).toFixed(4);
+  const line=document.createElement('div');
+  line.className='sp-line';
+  asmRoot.appendChild(line);
+  for(const tk of toks){
+    if(metaIdx.has(tk.a)) continue;          // 括号 token 同其他流式模板：不进正文
+    if(tk.k==='sp'){
+      const sp=document.createElement('span');
+      sp.className='sp-sp';
+      sp.textContent=String.fromCharCode(160);
+      sp.style.width=Math.round(fsPx*1.15)+'px';
+      sp.style.height=Math.round(fsPx*0.62)+'px';
+      line.appendChild(sp);
+      asmWords.push({el:sp, tk});
+      continue;
+    }
+    const isWord=(tk.k==='w');
+    const isKw=(kwS>=0 && tk.b>kwS && tk.a<kwE);
+    const el=document.createElement('span');
+    el.className='sp-ch'+(isWord?' sp-wd':'');
+    const glyph=document.createElement('span');
+    glyph.className='sp-glyph';
+    glyph.textContent=tk.s;
+    glyph.style.color=solidOf(isKw?b:a);    // 停稳字色（关键词两色反向，同 flipdown/halftone）
+    glyph.style.transform='scale('+initSx+','+SP_FLAT+')';
+    glyph.style.opacity='0';
+    el.appendChild(glyph);
+    line.appendChild(el);
+    asmWords.push({el, glyph, tk, isKw, spSt:0});
+  }
+  // 列位同正文列：水平对准右缘字列中心线、整句垂直居中
+  const sr2=stage.getBoundingClientRect();
+  const colX=sr2.x+sr2.width-fsPx*0.5;
+  const lh=line.getBoundingClientRect().height;
+  const lw=line.getBoundingClientRect().width;
+  const topY=Math.max(8, Math.min(window.innerHeight-lh-8, (window.innerHeight-lh)/2));
+  const leftX=Math.max(8, Math.min(window.innerWidth-lw-8, colX-lw/2));
+  line.style.transform='translate('+leftX.toFixed(1)+'px,'+topY.toFixed(1)+'px)';
+  // 彩蛋「余震」每句抽一次（不按词抽：一句只拨一下，才像彩蛋）
+  spShockOn=(SP_SHOCK_P>0 && Math.random()<SP_SHOCK_P);
+}
+/* squashpop 独立绘制：逐词「完全隐藏（未唱）→ 凭空出现并弹开（过冲回弹）→ 停稳」+ 尾奏淡出。
+   彩蛋「余震」：整句停稳后若本句抽中，整列自末字向首字传一道衰减压缩波（纯按播放位置算，
+   暂停冻住、回拖复原；句尾留不出整道波时本句不演）。完全按播放位置逐帧算，不靠 CSS 动画/过渡。 */
+function asmPaintSquashPop(p){
+  const sec=asmSection(p);
+  if(sec==='outro') outroTitleTick(p);     // 尾奏 > 5 秒：歌名侧标落款（复用前奏 #asmPrelude）
+  let outOp=1;
+  if(sec==='outro' && vocalEnd>0){
+    const dt=p-vocalEnd;
+    if(outroTitleEligible()){
+      outOp=1-Math.max(0, Math.min(1, dt/OUTRO_FADE_TITLE));
+    }else{
+      const f1=Math.max(0, Math.min(1, dt/OUTRO_WINDOW));
+      outOp=1-f1*0.92;
+      if(dt>OUTRO_SINK_AT){
+        const k=Math.max(0, Math.min(1, (dt-OUTRO_SINK_AT)/OUTRO_SINK_DUR));
+        outOp*=(1-k);
+      }
+    }
+  }
+  const initSx=1+(1-SP_FLAT)*SP_X;
+  // 彩蛋「余震」时间基准：整句停稳（所有已开口字都走完 SP_POP）的最后一刻；
+  // 波动从末字起振（dist=0），每往前一字晚 shockStag。句尾到下一个换句点（nextT0）不够播完就压小间隔，
+  // 实在塞不下就本句不演（避免刚起震就被甩镜截断）。
+  let shockBase=-1, shockN=0, shockStag=SP_SHOCK_STAGGER;
+  if(spShockOn){
+    for(const w of asmWords){
+      if(w.tk.k==='sp') continue;
+      shockN++;
+      const sd=starts[w.tk.a];
+      if(sd!==undefined){ const st=sd+SP_POP; if(st>shockBase) shockBase=st; }
+    }
+    if(shockBase>=0){
+      const avail=nextT0-0.02-(shockBase+SP_SHOCK_DELAY)-SP_SHOCK_DUR;
+      if(avail<0.05){ shockBase=-1; }
+      else if(shockN>1) shockStag=Math.min(SP_SHOCK_STAGGER, avail/(shockN-1));
+    }
+  }
+  let wi=-1;
+  for(const w of asmWords){
+    if(w.tk.k==='sp') continue;
+    wi++;
+    const sD=starts[w.tk.a];
+    if(sD===undefined) continue;
+    const k=Math.max(0, Math.min(1, (p-sD)/SP_POP));
+    if(k<=0){
+      if(w.spSt!==0){
+        w.spSt=0; w.spT='';
+        w.glyph.style.transform='scale('+initSx.toFixed(4)+','+SP_FLAT+')';
+        w.glyph.style.opacity='0';
+      }
+    }else if(k>=1){
+      // 停稳态：默认 1；若余震波已到达本字，按衰减正弦叠回弹 s=1-A·e^(-λτ)·sin(ωτ)
+      let s=1;
+      if(shockBase>=0){
+        const tau=p-(shockBase+SP_SHOCK_DELAY+(shockN-1-wi)*shockStag);
+        if(tau>0 && tau<SP_SHOCK_DUR){
+          s=1-SP_SHOCK_AMP*Math.exp(-SP_SHOCK_DECAY*tau)*Math.sin(SP_SHOCK_OMEGA*tau);
+        }
+      }
+      const tr=(s===1)?'scale(1,1)':'scale('+(1+(1-s)*SP_X).toFixed(4)+','+s.toFixed(4)+')';
+      if(w.spSt!==2 || w.spT!==tr){
+        w.spSt=2; w.spT=tr;
+        w.glyph.style.transform=tr;
+        w.glyph.style.opacity='1';
+      }
+    }else{
+      w.spSt=1; w.spT='';
+      // 阻尼弹簧：s(k)=1-(1-SP_FLAT)·e^(-ζk)·cos(ωk)；过冲后逐次回压收敛到 1
+      const s=1-(1-SP_FLAT)*Math.exp(-SP_DAMP*k)*Math.cos(SP_OMEGA*k);
+      const sx=1+(1-s)*SP_X;                 // 纵向压缩↔横向补偿：压扁时略宽、过冲时略窄
+      w.glyph.style.transform='scale('+sx.toFixed(4)+','+s.toFixed(4)+')';
+      w.glyph.style.opacity=Math.min(1,k/SP_FADE).toFixed(3);   // 凭空冒出：前 SP_FADE 进度淡入
     }
   }
   asmRoot.style.opacity=outOp.toFixed(3);
@@ -8441,6 +8616,7 @@ function asmPaint(p){
   if(asmTemplate==='flipup'){ asmPaintFlipUp(p); return; }            // 翻牌立起：独立一套绘制，不进通用循环
   if(asmTemplate==='flipdown'){ asmPaintFlipDown(p); return; }        // 翻板下落：独立一套绘制，不进通用循环
   if(asmTemplate==='filmgate'){ asmPaintFilmGate(p); return; }        // 胶片跳帧：独立一套绘制，不进通用循环
+  if(asmTemplate==='squashpop'){ asmPaintSquashPop(p); return; }      // 压缩弹开：独立一套绘制，不进通用循环
   const sec=asmSection(p);
   if(sec==='outro') outroTitleTick(p);   // 尾奏 > 5 秒：歌名侧标落款（复用前奏 #asmPrelude）
   // 唱前渐进：p 越接近 vocalStart，词越往列位「半位」靠拢待命
@@ -8901,6 +9077,20 @@ const FD_FALL=0.78;      // flipdown 翻落段占总时长比例：前段加速�
 const FD_DIM=0.55;       // flipdown 翻动中牌面起始淡显比例（翻落过程中升到 1）
 const FD_PERSP=5.5;      // flipdown 透视距离（相对字号倍率，字号 22px 时约 121px）
 const FD_RIM=0.018;      // flipdown 空心字外侧描边圈厚度（em，相对字号；0=不描边，字芯完全透明）
+const SP_POP=0.52;       // squashpop 压缩弹开：唱到后弹开+阻尼收敛的总时长（秒）
+const SP_FLAT=0.04;      // squashpop 未唱/起跳时字形纵向压扁比例（1=原字高，0=压成一条线；0.04 更像从一点弹出）
+const SP_X=0.16;         // squashpop 横向反向补偿系数（压扁时略宽、过冲时略窄）
+const SP_DAMP=5.5;       // squashpop 阻尼弹簧衰减系数（越大弹几下越快停）
+const SP_OMEGA=9.2;      // squashpop 阻尼弹簧角频率（rad，决定快慢与过冲次数）
+const SP_FADE=0.10;      // squashpop 凭空冒出时淡入占弹开进度的比例（0.10×SP_POP≈0.05 秒）
+/* —— squashpop 彩蛋「余震」：整句停稳后整列像被拨了一下的弹簧，自末字向首字传一道衰减压缩波 —— */
+const SP_SHOCK_P=0.18;   // 每句触发概率（0–1，已固化写死）
+const SP_SHOCK_DELAY=0.10;   // 整句停稳后到余震开始的停顿（秒）
+const SP_SHOCK_STAGGER=0.045;// 相邻字起振延迟（秒，末字先动、逐字往首字传；句尾不够时自动压小）
+const SP_SHOCK_AMP=0.12;     // 纵向压缩幅度（0.12 ≈ 第一个波谷压到 0.914）
+const SP_SHOCK_DECAY=4.2;    // 指数衰减系数（越大停得越快）
+const SP_SHOCK_OMEGA=20;     // 角频率（rad/s）：π/(2ω)=0.079s 到波谷，一圈约 0.314s
+const SP_SHOCK_DUR=0.62;     // 单字余震时长（秒），之后回 1（约两轮衰减）
 const FG_FLASH=0.34;     // filmgate 胶片跳帧：唱到后过曝闪 + 本色提亮的总时长（秒）
 const FG_DIM=0;         // filmgate 未唱本色层不透明度：0=完全隐藏（唱到才出现）
 const FG_BURN_RISE=0.08; // filmgate 关键词「烧白」：唱到后升到纯白实心 + 本色立住的时长（秒）
