@@ -1716,3 +1716,51 @@ Avenir Next Condensed / 兰亭黑字体、同列位居中、同格式）。**已
 - **接入点**：CSS `.kp-tok.kp-ghost{z-index:5;}`、`.kp-tok.kp-ghost .kp-in{-webkit-text-stroke-width:1px;-webkit-text-stroke-color:transparent;}`；JS 核心块（`srParse` / `asmBuildStairs` / `asmPaintStairs`）插在 `asmPaintKeepedit` 之后、`// —— hollowline` 之前；`ECHO_FREEZE_SKIP` 加 `stairs`；`asmWipe` 复位三数组；`baseX` 居中名单加 `stairs`；`asmBuild` / `asmPaint` 分派各一行；`render()` 在 `idx===0` 与 keepedit 续演之间加 `curText && srParse(curText)` 分支。
 - **验证**：`I want you`×3（9 token）→ `{m:3,k:3}`、主列 3 + 分身 6；主列坐标 (709, 384.8/401.4/470.5)，分身 1 落位 `(734.3, 384.8/401.4/470.5)` op 0.62、分身 2 `(759.6, 384.8/401.4/470.5)` op 0.36（纯右、y 与主列一致）；滑出渐变：t=12.03 g1 op 0.159/fill 74%/stroke 26%，t=12.10 op 0.419/fill 32%/stroke 68%，t=12.20 op 0.587/fill 5%/stroke 95%，t=12.40 落位 fill 0%/stroke 100%，t=14.15 g2 op 0.306/fill 15%/stroke 85%，t=15.6 两阶全空心 `sw=1px`；回墨逐遍重演（12.4 `I` 回满、13.4 `you` 回墨中、15.6 全清）；`我爱你`×3、`夜夜夜夜`、`No no no`、尾标点不同的 `…you.` 均可；`谢谢`、`No no`、`For real, for real this time` 不触发；wedge↔stairs 甩镜克隆 9 个 `.kp-tok` 且 900ms 清空；连续 stairs 不甩镜；stairs 后同句回声：`echo` 命中、`asmEchoFrozen=false`、分身重建 3+6；`err=[]`、`node --check` 通过。
 - **状态**：已定稿（2027-01-01，随 v1.1.24 发布；规则触发生效、未进随机池）；已知：只认整句重复（带尾巴不归本模板）、`m=1` 需 `k≥3`、遍数多时每阶仍按固定 1.15em 水平累加（未自动缩放，多阶可能出屏）、显示以首遍原文为准（比较时忽略大小写与尾标点）。
+
+---
+
+## 三十五、尾奏落款 · 歌手小字呼吸光（2027-01-01，视觉增强）
+
+- **问题**：尾奏落款沿用前奏曲目侧标（`#asmPrelude` + `buildTrackStrip`），歌名大字落位、歌手小字淡入后整块静止到淡出；尾奏动辄十几秒，画面偏静。
+- **做法**：只给**尾奏落款**的歌手小字（`.pre-artist`）加一层呼吸外发光；歌名大字不动，片头前奏侧标不加。
+  - CSS `#asmPrelude .pre-artist.pr-breath`：双层 `text-shadow`（`0 0 var(--pr-g1) color-mix(in srgb, var(--awc1) var(--pr-a1), transparent)` + `0 0 var(--pr-g2) … var(--pr-a2)`），发光色取主题主色 `--awc1`，默认值即谷底微光（0.09em/20% + 0.24em/8%）。
+  - `outroTitleTick` 建侧标时 `st.artistEl.classList.add('pr-breath')`、`st.pulse=0`；`preludeAnimate` 在 `pr.isOutro` 时算强度：真实音频（`audioAlive()`）→ `audioLevel` 指数平滑（起音 0.30 / 回落 0.09）；否则慢呼吸 `lv=smoothstep(0.5−0.5cos(2π(p−p0)/PR_GLOW_PERIOD))`，`PR_GLOW_PERIOD=3.0s`，纯 p 函数（暂停冻住、回拖可逆），相位对齐落款时刻。
+  - 逐帧映射 `g1=0.05+0.34lv em`、`g2=0.14+0.68lv em`、`a1=16+52lv %`、`a2=5+38lv %`，四值缓存（`pr._g1/_g2/_a1/_a2`）不变不写 DOM。
+- **接入点**：CSS `#asmPrelude .pre-artist` 之后；常量 `PR_GLOW_PERIOD` 放在 `PRELUDE_OUT_DUR` 后；`preludeAnimate` 歌手淡入块内；`outroTitleTick` 的 `st.isOutro=true` 后。不改 `buildTrackStrip`，不影响无歌词 / 长混音层。
+- **验证**：尾奏 due=30.9 合成呼吸峰值/谷底数值、纯 p 可复现、真实音频起落、前奏无类无光；`err=[]`；`./build.sh` 重装一致。截图 `/tmp/keepedit/og_*.png`。
+- **状态**：已完成（待绪实机验收）。
+
+---
+
+## 三十六、间奏筛选（≥5 秒）· 省略号（2027-01-01，调试中）
+
+- **问题**：聚集排版按句触发 `render`，唱完后到下一句开口前（`t1 → nextT0`）仍停在上一句的模板最后一帧；尾奏有专门处理，句间空档没有。绪要求：**<5 秒的间奏保持现状不改；≥5 秒的才交给独立层**。
+- **规则（先跑通，再换视觉）**：在 `asmPaint(p)` 外加一层包装（原体改名 `asmPaintCore(p)`），按 `gap = nextT0 − t1` 判定并驱动独立层；先用无歌词 DVD 占位验证规则（《大石碎胸口》实测通过），随后换成「省略号」层 `#asmInter`。
+  - 判定：`inGap = kind==='lyrics' && t1>0 && gap>=INTER_GAP_MIN(5) && p>=t1 && !(vocalEnd>0 && p>vocalEnd)`；不满足 → `asmInterHide()` 后直接画模板（`<5s` 完全等同旧行为）。
+  - 旧句退场：`p` 从 `t1` 起 `INTER_OUT=0.5s` 内根层透明度乘 `1−smoothstep((p−t1)/INTER_OUT)`；先把 `asmRoot.style.opacity=''` 再调 core，再读它写回的底值乘系数（避免累乘）。
+  - 省略号层：窗口 `tA=t1+INTER_IN(0.5)` 到 `tB=nextT0−INTER_EXIT(0.9)`，层透明度按 p smoothstep 淡入/淡出（`INTER_FADE=0.4`，`tB` 后 0.4s 收完）；三粒 `.it-dot`（`0.20em` 圆点、间距 `0.36em`、`left:50%;top:50%`）常驻旧墨 `opacity .28`。
+  - 点亮：每记把下一粒（`asmInterNext` 0→1→2→0）的 `asmInterLit[i]` 记为当前 `p`；每帧 `age=p−lit`，`g=(1−age/INTER_DOT_GLOW(0.65))²`；点样式 `opacity = .28+.67g`、`scale = 1+.35g`。值不变不写 DOM（`asmInterOp/Tf/Alpha` 缓存）。
+  - 起音来源：`audioAlive()` 时用 `audioLevel` 相对包络 `asmInterEnv` 的上升沿（`rise>INTER_HIT_RISE 0.10`、`lv>INTER_HIT_MIN 0.12`、间隔 `>INTER_HIT_GAP 0.16s`；包络攻击 0.35 / 释放 0.06）；否则按 `p` 每 `INTER_SYNTH_BEAT(0.9)` 一记（`k=floor((p−tA)/.9)`、`age=(p−tA)−.9k`、点亮 `k%3`），纯 p 函数。
+  - 复位：`asmWipe()` 调 `asmInterHide(); asmInterStateReset();`；退出窗口/回拖到 `t1` 前/换句自动收起；实时音频下 `p` 回跳 `>0.25s` 就地重置起音状态。
+- **常量 / 状态**：`INTER_GAP_MIN=5`、`INTER_OUT=0.5`、`INTER_IN=0.5`、`INTER_EXIT=0.9`、`INTER_FADE=0.4`、`INTER_DOT_GLOW=0.65`、`INTER_HIT_RISE=0.10`、`INTER_HIT_MIN=0.12`、`INTER_HIT_GAP=0.16`、`INTER_SYNTH_BEAT=0.9`；`asmInterOn/Lit/Next/Env/LastHit/PrevP/Op/Tf/Alpha`（放 `asmPaint` 之前、`OUTRO_SINK_DUR` 之后）。
+- **接入点**：DOM `#asmNoLyric` 之后 `<div id="asmInter">`；CSS `#asmNoLyric .pre-artist` 之后（`#asmInter` 与 `.it-dots/.it-dot`）；JS `asmPaint` 包装 + `asmInterStateReset/asmInterHide/asmInterPaint`；`asmWipe` 复位。
+- **验证**：合成拍 gap=10 p=14.60 alpha .156（点0 .76）→ 14.90 alpha 1（.379）→ 15.40 点1 .95 → 15.80 .379 → 16.30 点2 .95 → 23.00 alpha 1 → 23.30 .5 → 23.60 收；gap=3 不变；5.00 触发/4.99 不触发；vocalEnd 后不进；换句复位；真实音频 `.6/.2/.75/.7/.8` 四点轮转与冷却（0.07s 被忽略）、回拖重置；`stairs`/回声回归通过；`err=[]`。
+- **已知**：三粒固定在屏幕列位居中，不跟随个别模板的水平偏移；真实音频的回拖只能就地重算，不能复现过去点亮；无真实音频的 0.9s 合成拍不是从歌曲测出来的拍。
+- **状态**：调试中（规则已通，视觉为「省略号」初版，等绪实机听）。
+
+---
+
+## 三十七、无歌词待机 · 随机池 + 侧标「灌满」（2027-01-02，已定稿）
+
+- **问题**：无歌词待机只有 DVD 弹跳一项。绪要复用随机池机制做随机模板，但池内容新做（不整池搬歌词模板）。第一项「翻牌」因竖排不便，改为**空心描边字 + 按整首进度从底往上灌满**（字体与前奏侧标同一套）。
+- **随机池**：`NL_TPL_POOL=['dvd','fill']` 洗牌袋（无放回，袋空再洗，换袋避免与上一项相邻）；**一首歌只抽一项、维持到换歌**（不按秒轮换）。`nlBag`/`nlBagLast` 为模块级、跨歌保留（连听不重复）；状态 `nlPool={key,title,artist,dur,cur}`；`nlStandbyShow` / `nlStandbyHide` 是唯一入口（`render()` 无歌词分支 && 所有离开待机的调用点改走它们，收起不动袋；`loop()` 调 `nlPoolTick`，仅剩 `kind!=='title'||layoutMode!=='assemble'` 自愈收起）。
+- **灌满层 `#asmNoFill`**：
+  - 侧标：`buildTrackStrip` 出竖排（歌名 1.3×`--fs`、歌手 0.62× 贴左），右上角与片头同位；双色由 `applyDualTitleColor(chs)`（从 `noLyricShow` 抽出的共用函数）。
+  - 两份歌名：**同字重 500**。空心副本 `.nf-ghost` 为整条侧标克隆（歌手 `visibility:hidden` 占位），字符去内联色、`color:transparent`、`-webkit-text-stroke-color:var(--nf-c, var(--awc1))`；实心副本同细体 + 同色描边（`-webkit-text-stroke-width:var(--nf-sw)`、色取 `currentColor`）加粗。两份共用 `--nf-sw:max(1px,.045em)`（定义在 `.nf-wrap`）。
+  - 不可混用字重（如实心 900 / 空心 500）：字重变会换字体/字面，WKWebView 实测中文逐字差 0.8px、英文换整套字体差 20px、韩文字面不同描边与填充不贴合 → 灌满边界错位；同字重 + 同描边宽后四语逐字盒相等。
+  - 水位：`lv=clamp(nowPos()/songDur)`（整首进度；`dur` 缺失时 `(nowPos()%NF_NO_DUR_SEC=36)/36`）；实心 `.pre-title` 写 `clip-path: inset((1−lv)·100% 0 0 0)`，`lv≥0.999` → `none`。
+  - **无水位线**：交界只靠实心/空心的字形差，不画横线（原 `.nf-line` CSS、`NF_LINE_*`/`NF_FADE_*` 常量与电平发光已删）。
+  - 入场：片头同曲线（`PRELUDE_*`，实心/空心两份同步逐字落位），歌手淡入至 0.62 常驻。
+  - 逐帧写值均缓存（clip `_cp`、歌手 `aop`、`lv`），不变不写 DOM。
+- **验证**（无头 Edge 1440×900，`#E63946/#2A9D8F`）：池 `['dvd','fill']` 连进 8 首 → 交替、相邻不重复；灌满那首 8 秒内不换项；dur=240 p=0/60/120/239/240 → `inset(100/75/50/0.42%)`、`none`，层内无 `.nf-line`；歌词/idle/切排版收起；`err=[]`。
+- **状态**：已定稿（2027-01-02，绪验收）；同日修正多语种（中/日/韩/英）实心与空心错位：两份副本统一字重 500 + 共用描边宽加粗。已知：待机模板放右上角片头侧标位；实心不再是最重的 900（500 + 描边加粗，略轻）。

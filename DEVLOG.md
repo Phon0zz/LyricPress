@@ -6,6 +6,133 @@
 
 ---
 
+## v1.1.24 → v1.1.25（2027-01-02 发布，tag `v1.1.25`）
+
+状态：已发布。本段共 3 项：1. **尾奏落款 · 歌手小字呼吸光**（只给尾奏歌名侧标的歌手小字加一层随节奏呼吸的外发光，歌名不动；默认合成慢呼吸，开真实音频时跟电平；已 `./build.sh` 重装）；2. **间奏筛选（≥5 秒）· 省略号（已随本版发布，实机验收待补）**（句间空档 `nextT0 − t1 ≥ 5s` 才进间奏：旧句 0.5s 退场，独立层 `#asmInter` 在列位正中立三粒墨点——每声起音点亮下一粒（主色、微放大、0.65s 回落旧墨），三粒轮完从第一粒重来；真实音频取 `audioLevel` 上升沿，没开真实音频按 `p` 每 0.9s 一记；<5s 半字不改；`./build.sh` 重装）；3. **无歌词待机随机池 + 侧标「灌满」（定稿，池内一项；含四语实心/空心对齐修正）**（待机不再只有 DVD：洗牌袋两项 `dvd`/`fill`，一项维持一整首、换歌才抽下一项（袋跨歌保留，连听不重复）；`fill` 为竖排侧标空心描边、实心副本按整首进度 `nowPos()/songDur` 从底往上裁开灌满；`./build.sh` 重装）。Win 端同步见本段末尾清单。
+
+### 1. 尾奏落款 · 歌手小字呼吸光
+
+**方向**
+- 绪：「现在我觉得尾奏时的歌名标题可不可以做一些效果 比如只给歌手小字加一个随着节奏的呼吸光效？」
+
+**行为**
+- 范围：只在**尾奏落款**（`outroTitleTick` 复用 `#asmPrelude` 的曲目侧标）生效；片头前奏侧标、无歌词层、长混音层都不受影响。只作用在 `.pre-artist`（歌手小字），歌名 `.pre-title` 不加光。
+- 光晕：双层 `text-shadow`（紧光 + 柔光），发光色取主题主色 `var(--awc1, var(--c1,#fff))`；强度逐帧写入 `--pr-g1/--pr-g2/--pr-a1/--pr-a2`（值不变不写 DOM）：g1 0.05→0.39em、g2 0.14→0.82em、a1 16%→68%、a2 5%→43%。
+- 节奏：`audioAlive()`（开着真实音频且 3 秒内有电平）时跟 `audioLevel` 指数平滑（起音 0.30 / 回落 0.09），谷底仍留 16% 轻光；否则按播放位置做慢呼吸（周期 `PR_GLOW_PERIOD=3.0s`，`lv=smoothstep(0.5−0.5cos(2π(p−p0)/周期))`，纯 p 函数，暂停冻住、回拖可逆；相位对齐落款时刻，由暗亮起）。
+- 挂接：`outroTitleTick` 建好侧标后 `st.pulse=0` 并 `st.artistEl.classList.add('pr-breath')`；`preludeAnimate` 在歌手淡入块内 `if(pr.isOutro && pr.artistEl)` 计算并缓存；随 `preludeClear` 一起回收。
+
+**接入点**
+- CSS：`#asmPrelude .pre-artist` 之后新增 `#asmPrelude .pre-artist.pr-breath{text-shadow: …}`（复用 noLyric / kwglow 的双层 text-shadow 写法）。
+- JS：`PR_GLOW_PERIOD=3.0` 放在 `PRELUDE_OUT_DUR` 之后；`preludeAnimate` 的歌手淡入块内加 `isOutro` 分支；`outroTitleTick` 的 `st.isOutro=true` 后挂类。
+
+**验证**（无头 Edge 1440×900，主色 `#E63946`；脚本 `/tmp/keepedit/test_outroglow.py`，未进工作区）
+- 尾奏 `vocalEnd=30 / dur=60`（due=30.9）：合成呼吸 p=32.4/35.4/38.4 峰值 `g1 0.390em / g2 0.820em / a1 68% / a2 43%`、p=33.9 谷底 `0.050 / 0.140em / 16% / 5%`；同位置重复定位值不变（纯 p）；歌名计算 `text-shadow: none`；歌手字色/字号（13.64px）不变。
+- 真实音频（`setEnergy('audio')`）：`setLevel(0.85)` 重复 40 次 pulse=0.850 → `a1 60%`；`setLevel(0)` 60 次回落至 `a1 16%`；`setLevel(0.9)` 4 次起音至 `a1 52%`（起音快回落慢）。
+- 前奏侧标（flow，`p=2 < vocalStart=8`）：`.pre-artist` 无 `pr-breath` 类、`text-shadow: none`，行为不变；`err=[]`、`node --check` 通过。
+- 截图：`/tmp/keepedit/og_peak.png`（峰值）、`og_valley.png`（谷底）、`og_audio_hi.png`（电平高）；已 `./build.sh` 重装。
+
+**可调**
+- `PR_GLOW_PERIOD`（3.0 秒）；光晕范围/浓度在 `preludeAnimate` 的 g1/g2/a1/a2 四行（CSS 里的默认值同谷底）。
+
+**Win 端同步**
+- 纯前端（`src/verse.html` 内 CSS+JS）；Win 端跑 `verse-win/sync-assets.sh` 拷 `verse.html` 即可。
+
+---
+
+### 2. 间奏筛选（≥5 秒）· 省略号（独立层 · 已随本版发布，实机验收待补）
+
+**方向**
+- 绪：「独立做间奏效果是对的 然后现在我想做一个小区分 小于五秒的间奏还是现在的效果 不改动 大于五秒的效果才做现在的独立层 而方向我觉得这几个都不是很出色 再找找？」
+- 看过四个新方向（声纹 / 光斑 / 雪花 / 墨散）后：「我觉得可以暂时复用之前的 dvd 模式 先做出间奏筛选 我测试规则通了再慢慢改」→ 先用无歌词的 DVD 弹跳把规则跑通。
+- 规则验证（《大石碎胸口》实测）后：「筛选机制完全没问题 现在来想想 间奏应该怎么做才能克制又准确」→ 在 落墨 / 墨栏 / 省略号 三案里选了 **丙 · 省略号**：三粒极小的墨点立在列位正中，每声起音只点亮下一粒（主色、微微放大、约 0.65s 回落旧墨），三粒轮完从第一粒重来。真实音频按起音驱动，没开真实音频就按播放位置每 0.9s 一记。
+
+**规则**（只动聚集排版；`gap = nextT0 − t1`，在 `asmPaint(p)` 包装层里）
+- 门槛 `INTER_GAP_MIN = 5`：`gap < 5` 半字不改（旧句照旧停在最后一帧等下一句甩镜）；`gap = 5` 整加入（`>=`）。
+- 其余条件：`kind==='lyrics'`、`t1 > 0`、`p >= t1`、且没过人声尾（`vocalEnd > 0 && p > vocalEnd` 时归尾奏 `outroTitleTick`，不进间奏）。最后一句 `nextT0 = t1 + 1`（Swift 端）自然不触发。
+- 旧句退场：`p` 从 `t1` 起 `INTER_OUT = 0.5s` 内根层 `#asm` 透明度乘 smoothstep 系数（`1 → 0`）；先清 `asmRoot.style.opacity=''` 再重画、最后乘系数写回——不读旧值、不逐帧累乘。
+
+**省略号层**（`#asmInter`，独立于 `#asm` 与 `#asmNoLyric`）
+- 窗口：`tA = t1 + INTER_IN(0.5s)` 入场，`tB = nextT0 − INTER_EXIT(0.9s)` 开始收；层透明度按 `p` 走 smoothstep 渐显/渐隐（`INTER_FADE = 0.4s`），不抢旧句退场与下一句甩镜。
+- 造型：三粒 `.it-dot`（`0.20em` 圆点、间距 `0.36em`）置于列位正中（`left:50%;top:50%`）；底色 `--awc1` 常驻 `opacity .28`；点亮时升到 `.95` 并 `scale(1+0.35·g)`；只写 `opacity/transform`，值不变不写 DOM（`asmInterOp/Tf/Alpha` 缓存）。
+- 点亮：每记把下一粒（`asmInterNext` 0→1→2→0）的 `asmInterLit[i]` 记为当前 `p`；每帧按 `age=p−lit` 得 `g=(1−age/INTER_DOT_GLOW(0.65))²`，0.65s 内回落到旧墨。
+- 起音来源：
+  - 真实音频（`audioAlive()`）：`audioLevel` 相对包络 `asmInterEnv` 的上升沿 `rise>INTER_HIT_RISE(0.10)`、`lv>INTER_HIT_MIN(0.12)`、两记间隔 `>INTER_HIT_GAP(0.16s)` 才算一记（包络攻击 0.35 / 释放 0.06）；安静段真的不动。
+  - 没开真实音频：按 `p` 每 `INTER_SYNTH_BEAT(0.9s)` 一记（`k=floor((p−tA)/0.9)`、`age=(p−tA)−0.9k`，点亮 `k%3`），纯 `p` 函数，暂停冻住、回拖可逆。
+- 可逆 / 复位：`p` 退出窗口、回拖到 `t1` 前、换句、切排版都会 `asmInterHide()` 收起；实时音频下播放位置往回跳 `>0.25s` 时起音状态就地重置（`asmInterStateReset()`）；`asmWipe()` 收起并清状态。
+
+**接入点**
+- DOM：`<div id="asmNoLyric">` 之后加 `#asmInter`（内含 `.it-dots` 与 3 个 `.it-dot`）。
+- CSS：`#asmNoLyric .pre-artist` 之后、长混音注释之前新增 `#asmInter` 段。
+- JS：`asmPaint(p)` 包装层（原体改名 `asmPaintCore`）+ 常量 `INTER_GAP_MIN/OUT/IN/EXIT/FADE/DOT_GLOW/HIT_RISE/HIT_MIN/HIT_GAP/SYNTH_BEAT`、状态 `asmInterOn/Lit/Next/Env/LastHit/PrevP/Op/Tf/Alpha`、函数 `asmInterStateReset/asmInterHide/asmInterPaint`（`OUTRO_SINK_DUR` 之后）；`asmWipe()` 改调 `asmInterHide(); asmInterStateReset();`。
+
+**验证**（无头 Edge 1440×900，主色 `#E63946`；脚本 `/tmp/keepedit/test_inter_dots.py`、`shot_inter_dots.py`，未进工作区）
+- 合成拍 `gap=10s`（t1=14 → tA=14.5、tB=23.1）：p=13.5 层未开、根透明 1；14.25 旧句退场 0.5、无层；14.60 淡入 alpha .156（点0 .76）；14.90 alpha 1（点0 .379）；15.40 第 2 拍点亮（点1 .95）；15.80 回落 .379；16.30 第 3 拍点亮（点2 .95）；23.00 alpha 1、23.30 alpha .5、23.60 层收；回拖 12.0 根透明 1。
+- `gap=3s` 全段不变（层未开、根透明 1）；`gap=5.00` 触发 / `4.99` 不触发；`vocalEnd=14` 时 p=15.0 归尾奏；换句后 `asmInterOn=false`、根透明 1。
+- 真实音频（`setEnergy('audio')`）：入层 p=14.6 三点全 .28；`setLevel(.6)` → 点0 .95、next 1；降到 .2 后点0 回落 .76；`.75` → 点1 .95（点0 .474）；`.7` → 点2 .95；`.8` → 轮回到点0 .95、next 1；0.07s 后的 `.9` 被冷却忽略（next 不变）；回拖 14.8 状态重置（三点 .28、next 0）。`err=[]`。
+- 回归：`test_stairs_hollow.py`、`test_echoA.py` 复跑通过；`node --check` 通过；截图 `/tmp/keepedit/d_*.png`、`d_*_crop.png`、`d_audio_hit.png`。
+
+**可调 / 已知**
+- 可调：`INTER_GAP_MIN`(5s)、`INTER_OUT`(0.5s)、`INTER_IN`(0.5s)、`INTER_EXIT`(0.9s)、`INTER_FADE`(0.4s)；点的观感在 CSS `#asmInter .it-dot`（大小 0.20em、间距 0.36em、底色 .28）与 `asmInterPaint` 的 `opS`（.95）与 `scale`（1+0.35·g）；起音灵敏度 `INTER_HIT_RISE/HIT_MIN/HIT_GAP`；合成拍 `INTER_SYNTH_BEAT`；回落时长 `INTER_DOT_GLOW`。
+- 已知：三粒是固定列位居中，某些模板本体有水平偏移时不跟随（居中类模板对齐）；真实音频的回拖只能“就地重算”，不能复现过去的点亮（没有记录电平历史）；没开真实音频时的 0.9s 合成拍只是替代，不是从歌曲里测出来的拍。
+
+**Win 端同步**
+- 纯前端（`src/verse.html` 内 CSS/DOM/JS）；Win 端跑 `verse-win/sync-assets.sh` 拷 `verse.html` 即可。
+
+### 3. 无歌词待机 · 随机池 + 侧标「灌满」（空心字 · 定稿）
+
+**方向**
+- 绪：「做法合适 现在我想 也许无歌词待机不一定只能dvd 我想在这个模式也做随机模板」→ 明确：**只复用洗牌袋机制，不整池搬歌词模板**，池内容新做。
+- 绪：「翻牌 的确是我想做的 之前在歌词模板里因为有相似的就搁置了 但是竖着不好做翻牌 我想把它做成空心字 然后从底部往上慢慢灌满 灌满的速度取决于进度条 字体大小和前奏的处理一样」→ 竖排侧标改用「空心描边 → 按整首进度从底往上灌满」。
+- 续：「现在改成让一个待机选项维持一首歌 然后把灌满效果的那条穿过字的红线去掉」→ 去掉按秒轮换（一项维持整首，换歌才抽下一项），灌满层去掉水位线。
+- 绪验收：「这个做好了 写好开发日志 然后想想接下来做什么」→ **定稿**（无调试锁：一项一首歌写死、无水位线；可调项只剩 `NL_TPL_POOL` 与空心观感）。
+- 后续修正：「韩语歌名下 实心字与空心字有错位现象」→ 实心副本由 900 改回 **500**、与空心副本同字重，并用**同一描边宽**（`.nf-wrap --nf-sw:max(1px,.045em)`）加粗（实心 = 同色填充 + 同色描边，轮廓与空心逐字重合）。
+
+**随机池**（`NL_TPL_POOL` 洗牌袋；`nlPool*` 一组）
+- 池：`['dvd','fill']`（DVD 弹跳原样保留 / `fill` = 灌满）。无放回抽取，抽完一轮再洗；换袋时避免与上一项相邻；池只剩一项时恒取该项。
+- **一首歌只抽一项**：抽中后维持到换歌（不再按秒轮换）；`nlBag` / `nlBagLast` 是模块级（跨歌保留），所以连听几首无歌词的歌按袋依次轮、不连着重复；同一首反复推 title（同 `key`）不重建，只更新 `dur`；换歌（`key` 变）才抽下一项并换层。
+- 接入：`render()` 无歌词分支改调 `nlStandbyShow(cur, next, dur)`；其它离开待机的调用点（歌词 / idle / dot / 整专 / 长混音 / 切排版）统一改调 `nlStandbyHide()`（收池 + 收当前层，不动袋）；`loop()` 每帧 `nlPoolTick()`（只剩 `kind!=='title'||layoutMode!=='assemble'` 自愈收起）。
+
+**灌满层**（`#asmNoFill`，独立层，放片头侧标同款右上角 pad 位）
+- 侧标：`buildTrackStrip` 原样出竖排侧标（歌名 1.3×`--fs`、歌手 0.62× 贴左）；双色由 `applyDualTitleColor(chs)`（从 `noLyricShow` 抽出的共用函数）。
+- 空心：克隆整条侧标叠在原位（`.nf-ghost`，歌手 `visibility:hidden` 只占位）；克隆字符去内联色、改 `color:transparent` + `-webkit-text-stroke`（宽 `max(1px,.03em)`，色取各自 `--nf-c` 或 `--awc1`）。
+- 关键点：**两份副本同字重 500**。细体 500 描边才看清空心（中文重体 900/600 描边会把内白挤没、看着仍像实心）；实心副本不再用 900，而是**同一细体 + 同色描边**（`-webkit-text-stroke-width:var(--nf-sw)`、色取 `currentColor`）加粗——两边共用 `--nf-sw:max(1px,.045em)`，所以实心填充与空心描边逐字完全同形同宽。
+  - 为什么不能 900/500 混用：字重不同会换字体/字面 → 盒高或字宽不同。WKWebView 实测 5 字中文「大石碎胸口」实心 151.3px / 空心 147.3px（每字差 0.8px 逐字累积）、英文「I Want You」实心 140.5 / 空心 120.4（换了一整套字体）、韩文同盒但 Medium/ExtraBold 字面不同（中缝实心边缘凸出空心描边）→ 灌满边界处「错位」。
+- 灌满：实心 `.pre-title` 写 `clip-path: inset((1−lv)·100% 0 0 0)`，水位 `lv=clamp(nowPos()/songDur)`（整首进度；时长未知时退回 `(nowPos()%36)/36`，每 36 秒一轮）；`lv≥0.999` 置 `none`，`lv=0` 即 `inset(100%…)` 全空。
+- **不画水位线**：交界只靠实心/空心的字形差，「空 → 实」推进时没有那条横线（原主题色细亮线已去掉，连同其 `#asmNoFill .nf-line` CSS、`NF_LINE_*`/`NF_FADE_*` 常量与电平发光逻辑）。
+- 入场：片头同曲线（`PRELUDE_*`）；歌名实心/空心两份同步逐字自上而下落位，歌手随后淡入至 0.62 并常驻。逐帧写值均缓存（clip `_cp`、歌手 `aop`、`lv`），不变不写 DOM。
+
+**验证**（无头 Edge 1440×900，主色 `#E63946`/第二色 `#2A9D8F`；脚本 `/tmp/keepedit/test_nltpl_song.py`、`test_nf_align.py`、`/tmp/wkprobe/v2.swift`（WKWebView 真机引擎离屏），未进工作区）
+- 一首一项：池 `['dvd','fill']` 连进 8 首 → `dvd,fill,dvd,fill,…` 相邻不重复、两项都用；灌满那首等 8 秒（每 0.5s 推一次 title）仍是 `cur=fill`、同 `key`、层常开；DVD 那首 1.2s 后仍 `dvd`、弹跳照常位移。
+- 灌满裁切（无红线）：dur=240 p=0/60/120/239/240 → `inset(100%/75%/50%/0.42%…)`、`none`；层内无 `.nf-line`（0 个）、`.nf-wrap` 仍是实心 + 空心两份。
+- 收场：歌词 / idle / 切 scan → 池清、当前层收；回 assemble 重新抽项正常；`err=[]`、`node --check` 通过。
+- 截图：`/tmp/nofill/no_line_60.png`、`no_line_120.png`（无横线，仅空心→实心推进）。
+- 简中 / 日文 / 韩文 / 英文对齐（中英日韩各取一首，lv≈0.42 切在字中）：改后 solid/ghost 的 title 盒与逐字盒完全相等（Edge：zh/ja 147.34、kr 70.38、en 120.38；WKWebView：zh/ja 147.3、kr 70.4、en 120.4），两边描边宽同为 1.287px、字重 500；截图 `/tmp/wkprobe/w_{zh,kr,ja,en}_final_big.png`、`/tmp/nofill/align_{zh,ja,kr,en}.png`。
+- 改前（WKWebView）：中文每字差 0.8px、英文差 20px、韩文盒同但字面不同，均可见错位。
+
+**可调 / 已知**
+- 可调：`NL_TPL_POOL`；空心/实心观感在 CSS `#asmNoFill .pre-title{font-weight:500}` 与 `.nf-wrap` 的 `--nf-sw`（实心加粗程度跟它走）——两者任意改字重都会重新引出错位，改字重必须同时改两份；未知时长一轮 `NF_NO_DUR_SEC`。一项一首歌的节奏是写死的（换歌才换项），不再有停留秒数可调。
+- 已知：待机模板放在片头侧标右上角位（未居中）；`dur` 未知时是 36s 合成轮；实心不再是最重的 900（改用 500 + 同宽描边加粗，比 900 略轻）。
+
+**Win 端同步**
+- 纯前端（`src/verse.html`）；Win 端跑 `verse-win/sync-assets.sh`。
+
+---
+
+### Win 端同步清单（给 LyricPress-Win 会话看）
+
+1. 本段全部是纯前端改动（`src/verse.html`），无 macOS 专属 Swift / 菜单 / 权限改动；Win 端跑 `verse-win/sync-assets.sh` 把新 HTML 拷进 `assets/verse.html` 即可。同版还带一次性能提交：keepedit/stairs 逐帧样式写入加值缓存（`e433370`，已在 v1.1.24 已发布内容里）。
+2. Win 的 `assets/verse.html` 目前停在 2026-12-29 01:36，缺 stretch / wedge / 定格回声、v1.1.24 的 cardlift / keepedit / stairs 与性能缓存、以及本段 3 项（尾奏歌手呼吸光、间奏省略号、无歌词待机随机池 + 灌满），需重新同步。
+3. 本段要点：① 尾奏呼吸光 `#asmPrelude .pre-artist.pr-breath` 双层 `text-shadow`（默认合成慢呼吸，`audioAlive()` 跟 `audioLevel`）；② 间奏省略号 `#asmInter`（仅 `kind==='lyrics'`、`t1>0`、`gap>=5s`、未过 `vocalEnd`；`asmPaint` 包装层 + `asmInterHide/StateReset`，`asmWipe` 联动）；③ 无歌词待机 `NL_TPL_POOL=['dvd','fill']` 一项一首歌、`nlBag/nlBagLast` 跨歌保留、`#asmNoFill` 与 `#asmNoLyric` 两独立层；灌满两份副本**必须同字重 500 + 共用 `.nf-wrap --nf-sw:max(1px,.045em)`**（改字重两处一起改，否则换字体/字面错位）；`-webkit-text-stroke-width/color` 与 `clip-path: inset()` 需较新 WebView2。
+4. 发版时把本段内容压缩成 Release notes，并同步 README 版本号/日期。
+
+---
+
+## v1.1.25 → 下一版（未发布；始于 2027-01-02）
+
+状态：暂无改动。
+
+---
+
 ## v1.1.23 → v1.1.24（2027-01-01 发布，tag `v1.1.24`）
 
 状态：已发布。本段共 3 项：1. **cardlift 卡片抬字（定稿，入副歌随机池）**（左入右出扫动 + 双排左 2/3 右 1/3 紧贴 + 右列底部对齐 + 专属彩蛋「回洗」`CL_EGG_P=0.18`；调试锁已删、概率已固化 `const`；副歌池 14→15 项，主歌池不变）；2. **keepedit 保留编辑（定稿，规则触发·不进随机池）**（近似相邻句共享词原位保留 + 差异原地增删换 + **唱到旧墨回墨（A）**；回声统一改走旧墨回墨——冻结上一句成品 + 墨线裁切实墨层，模板无关；run 内不甩镜，进出靠跨模板甩镜）；3. **stairs 同源分身阶梯（定稿，规则触发·不进随机池）**（同句内连续重复同一词块的整句专用：主列只留一份、逐遍旧墨回墨，第 2 遍起每遍开口克隆一份分身纯向右踏一阶，滑出途中由实心渐变为空心描边（1px 轮廓））。全部已 `./build.sh` 重装；Win 端同步见本段末尾清单。

@@ -1014,6 +1014,13 @@ body[data-asm-template="hollow"] #asm .aw.kw.done{
   line-height:1.1;letter-spacing:.14em;
   color:var(--awc2, var(--c2,#999));opacity:0;
   padding-top:calc(var(--fs,22px)*0.10);will-change:opacity;}
+/* 尾奏落款：只给歌手小字加一层随节奏呼吸的外发光（呼吸光，歌名不动）。
+   发光色取主题主色（--awc1）；光晕半径与浓度由 preludeAnimate 逐帧写入 --pr-*：
+   开着真实音频时跟电平起伏，没开时按播放位置做缓慢呼吸。 */
+#asmPrelude .pre-artist.pr-breath{
+  text-shadow:
+    0 0 var(--pr-g1,.09em) color-mix(in srgb, var(--awc1, var(--c1,#fff)) var(--pr-a1,20%), transparent),
+    0 0 var(--pr-g2,.24em) color-mix(in srgb, var(--awc1, var(--c1,#fff)) var(--pr-a2,8%), transparent);}
 /* ==========================================================================
    无歌词 · 曲目侧标（DVD 弹跳）——独立层 #asmNoLyric
    —— 重新解析后确认没匹配到歌词（kind==='title' 且 Swift 传 noLyrics）时出现：
@@ -1050,6 +1057,60 @@ body[data-asm-template="hollow"] #asm .aw.kw.done{
   font-weight:600;font-size:calc(var(--fs,22px)*0.62);
   line-height:1.1;letter-spacing:.14em;
   color:var(--awc2, var(--c2,#999));opacity:0;}
+/* ==========================================================================
+   无歌词 · 侧标「灌满」（空心字 + 水位上升）——独立层 #asmNoFill
+   —— 无歌词待机随机池的「fill」项：沿用前奏曲目侧标（buildTrackStrip：竖排、
+       歌名 1.3×--fs、歌手 0.62×--fs 贴左）。歌名先立一份空心描边副本，再叠一份
+       实心副本按整首进度从底部往上裁开（水位 = nowPos()/songDur，唱完正好灌满）。
+   ========================================================================== */
+#asmNoFill{position:fixed;inset:0;pointer-events:none;z-index:7;opacity:0;visibility:hidden;
+  transition:opacity .28s ease, visibility 0s linear .28s;}
+#asmNoFill.on{opacity:1;visibility:visible;transition:opacity .28s ease;}
+#asmNoFill .nf-wrap{position:absolute;top:var(--pad,40px);right:var(--pad,40px);
+  --nf-sw:max(1px, .045em);}      /* 描边宽：实心副本与空心副本共用同一个值（见下） */
+#asmNoFill .pre-strip{position:relative;display:flex;flex-direction:row;align-items:flex-start;
+  gap:calc(var(--fs,22px)*0.42);}
+#asmNoFill .pre-title{
+  writing-mode:vertical-rl;text-orientation:mixed;white-space:nowrap;
+  font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
+  font-weight:500;font-size:calc(var(--fs,22px)*1.3);
+  line-height:1.02;letter-spacing:.03em;
+  color:var(--awc1, var(--c1,#fff));}
+/* 实心副本：同一细体 + 同色描边（stroke-color 默认 currentColor）加粗，
+   轮廓与空心副本完全同形；两边不共用字重时，中文/日文/英文会因字重换字体
+   产生逐字下移（英文更会换整套字体），韩文会因字面不同而与空心描边错开。 */
+#asmNoFill .pre-title .pre-ch{display:inline-block;will-change:transform,opacity;
+  -webkit-text-stroke-width:var(--nf-sw);}
+#asmNoFill .pre-artist{
+  writing-mode:vertical-rl;text-orientation:mixed;white-space:nowrap;
+  font-family:"Avenir Next Condensed","Lantinghei SC","PingFang SC","Helvetica Neue",sans-serif;
+  font-weight:600;font-size:calc(var(--fs,22px)*0.62);
+  line-height:1.1;letter-spacing:.14em;
+  color:var(--awc2, var(--c2,#999));opacity:0;
+  padding-top:calc(var(--fs,22px)*0.10);}
+#asmNoFill .nf-ghost{position:absolute;left:0;top:0;pointer-events:none;}
+#asmNoFill .nf-ghost .pre-artist{visibility:hidden;}
+/* 空心副本：同字重（500）+ 同一描边宽，只把填充改透明、描边换各字自己的主题色。
+   细体描边才看得清空心（重体 900 描边会把内白挤没）；「空 → 实」靠实心副本的
+   同色填充 + 同宽描边显出厚度，且两份轮廓逐字完全重合。 */
+#asmNoFill .nf-ghost .pre-title .pre-ch{
+  color:transparent;
+  -webkit-text-stroke-color:var(--nf-c, var(--awc1, var(--c1,#fff)));}
+/* ==========================================================================
+   间奏（≥5 秒的句间空档）· 省略号 —— 独立层 #asmInter
+   聚集排版里唱完 t1 到下一句 nextT0 的空档 gap≥5s 时，旧句退干净后出现三粒
+   极小的墨点（排版的省略号），立在列位正中。每一声起音只点亮下一粒：亮成
+   主色、微微放大，约 0.65s 内回落旧墨；三粒轮完之后从第一粒重来。
+   真实音频（audioAlive）→ 按 audioLevel 的上升沿判起音；没开真实音频 →
+   按播放位置每 0.9s 一记（纯 p 函数，暂停冻住、回拖可逆）。
+   层的入场/退场按 p 渐显渐隐（INTER_FADE），不抢上一句的退场与下一句的甩镜。 */
+#asmInter{position:fixed;inset:0;pointer-events:none;z-index:7;display:none;opacity:0;}
+#asmInter.on{display:block;}
+#asmInter .it-dots{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  display:flex;align-items:center;gap:calc(var(--fs,22px)*0.36);}
+#asmInter .it-dot{display:block;width:calc(var(--fs,22px)*0.20);height:calc(var(--fs,22px)*0.20);
+  border-radius:50%;background:var(--awc1, var(--c1,#fff));opacity:.28;
+  will-change:opacity,transform;}
 /* ==========================================================================
    长混音（≥30 分钟视频）· 电台刻度 —— 独立层 #asmLongMix
    超长视频 = 合集 / 混音，没有可追踪的曲目进度与歌词：
@@ -2159,6 +2220,8 @@ body[data-layout="dot"] #wrap{display:none;}
 <div id="asmTrailLayer"></div>
 <div id="asmPrelude"></div>
 <div id="asmNoLyric"></div>
+<div id="asmNoFill"></div>
+<div id="asmInter"><div class="it-dots"><i class="it-dot"></i><i class="it-dot"></i><i class="it-dot"></i></div></div>
 <div id="asmAlbum"></div>
 <div id="asmLongMix"></div>
 <div id="asmKwwall"></div>
@@ -2488,7 +2551,7 @@ function setLayout(n){
   if(kind==='title' && n==='reveal') specBar.begin();
   // 离开预告信时把纸片和那刀一起收干净；切进来时若正在放纯音乐，得自己把纸片钉上
   if(n!=='card') cardClear();
-  if(n!=='assemble'){ asmClear(); asmWipe(); noLyricHide(); longMixHide(); albumHide(); }
+  if(n!=='assemble'){ asmClear(); asmWipe(); nlStandbyHide(); longMixHide(); albumHide(); }
   if(changed && kind==='lyrics' && lastState){
     lastIdx=-100;
     render(lastState);
@@ -4302,6 +4365,7 @@ const PRELUDE_ENTRY_MAX=2.0;    // 入场总时长上限（秒）
 const PRELUDE_DROP=0.55;        // 落位起点：上方偏移（em）
 const PRELUDE_OUT_LEAD=0.9;     // 开口前多久开始淡出（秒）
 const PRELUDE_OUT_DUR=0.6;      // 淡出时长（秒）
+const PR_GLOW_PERIOD=3.0;       // 尾奏落款 · 歌手小字呼吸光：无真实音频时的呼吸周期（秒）
 const asmNoLyricEl=document.getElementById('asmNoLyric');    // 无歌词曲目侧标（DVD 弹跳）独立层
 const asmLongMixEl=document.getElementById('asmLongMix');    // 长混音（≥30 分钟）· 电台刻度独立层
 const LONG_MIX_MIN=1800;         // 长混音阈值（秒）：≥30 分钟的视频走电台刻度模板
@@ -4319,6 +4383,14 @@ const NL_SCALE_DUR=1.1;         // 从前奏原尺寸(1.0)连续缩到 nlScale �
 const NL_ART_IN=0.4;            // 歌手淡入时长（秒）
 const NL_ART_HOLD=1.5;          // 歌手淡入后停留（秒）
 const NL_ART_OUT=0.9;           // 歌手淡出时长（秒），淡完摘掉只留歌名
+const NL_TPL_POOL=['dvd','fill'];        // 无歌词待机随机池：dvd=DVD 弹跳、fill=空心字灌满（一项维持一首歌）
+const asmNoFillEl=document.getElementById('asmNoFill');    // 无歌词「灌满」独立层
+let noFill=null;                // 当前灌满状态（null=不在场）
+let noFillKey='';               // 当前显示的 歌名|歌手，防重复推送
+let noFillHideTimer=0;          // 淡出后清内容的定时器
+let nlPool=null;                // 无歌词待机随机池状态（null=不在待机态）
+let nlBag=[];                   // 无歌词待机洗牌袋（跨歌保留：抽完一轮再洗，换袋不与上一首相邻）
+let nlBagLast='';               // 上一首抽到的待机项
 const asmWords=[];        // {el, tk, sx, sy, tx, ty, on, side}  起点偏移与目标位
 let asmSeed=0;
 let asmWhipDir={x:0,y:1}; // kwglow 甩镜方向（单位向量，随机 8 方向），clear 记下、build 共用
@@ -5037,6 +5109,7 @@ function asmWipe(){
   if(asmRoot){ asmRoot.style.webkitMaskImage=''; asmRoot.style.maskImage=''; }
   asmPrevText=''; kpSnap=null; kpItems=[]; kpGaps=[]; kpOld=[];   // keepedit 快照一并作废
   srItems=[]; srGhosts=[]; srRepTimes=[];                          // stairs 分身状态一并作废
+  asmInterHide(); asmInterStateReset();                            // 间奏省略号层收掉、状态复位
   asmEchoClear(true);
   if(asmWhipTimer){ clearTimeout(asmWhipTimer); asmWhipTimer=0; }
   asmWhipPrev=[];
@@ -8428,6 +8501,32 @@ function preludeAnimate(p){
     const ak=Math.max(0, Math.min(1, (age-pr.artStart)/PRELUDE_ART_FADE));
     const ae=1-(1-ak)*(1-ak)*(1-ak);
     pr.artistEl.style.opacity=(ae*0.62).toFixed(3);
+    if(pr.isOutro){
+      // 尾奏落款：歌手小字的呼吸光（只动光晕，不动字色/字号/字位）
+      let lv;
+      if(audioAlive()){
+        // 真实音频：起音快、回落慢，跟音乐响度一块呼吸
+        const k=(audioLevel>pr.pulse)?0.30:0.09;
+        pr.pulse+=(audioLevel-pr.pulse)*k;
+        lv=pr.pulse;
+      }else{
+        // 没开真实音频：按播放位置做缓慢呼吸（纯 p 函数，暂停冻住、回拖可逆）
+        const ph=((((p-pr.p0)/PR_GLOW_PERIOD)%1)+1)%1;
+        const b=0.5-0.5*Math.cos(2*Math.PI*ph);
+        lv=b*b*(3-2*b);
+        pr.pulse=0;
+      }
+      lv=Math.max(0, Math.min(1, lv));
+      const g1=(0.05+0.34*lv).toFixed(3)+'em';
+      const g2=(0.14+0.68*lv).toFixed(3)+'em';
+      const a1=Math.round(16+52*lv)+'%';
+      const a2=Math.round(5+38*lv)+'%';
+      const cs=pr.artistEl.style;
+      if(pr._g1!==g1){ pr._g1=g1; cs.setProperty('--pr-g1',g1); }
+      if(pr._g2!==g2){ pr._g2=g2; cs.setProperty('--pr-g2',g2); }
+      if(pr._a1!==a1){ pr._a1=a1; cs.setProperty('--pr-a1',a1); }
+      if(pr._a2!==a2){ pr._a2=a2; cs.setProperty('--pr-a2',a2); }
+    }
   }
   let out=1;
   if(pr.endsAt>0){
@@ -8493,6 +8592,8 @@ function outroTitleTick(p){
     if(!st) return;
     st.p0=due;                         // 入场起点对齐落款时刻（纯位置函数）
     st.isOutro=true;
+    st.pulse=0;
+    if(st.artistEl) st.artistEl.classList.add('pr-breath');   // 只给歌手小字加呼吸光
     asmPrelude=st;
   }
   preludeAnimate(p);
@@ -9801,6 +9902,25 @@ function noLyricHide(){
     if(!noLyric){ asmNoLyricEl.textContent=''; }
   }, 320);
 }
+/* 双色歌名：前 2/3 字主题色（继承 --awc1），后 1/3 字第二主题色。
+   第二主题色 = 封面第二主色 _kwRGB2；单色封面同双色模板：主色 HSL 色相 +180° 推互补色。
+   按最终显示的字符数（含截断省略号）切分，至少留 1 个字给主题色。 */
+function applyDualTitleColor(chs){
+  const splitC=chs.length<=1?chs.length:Math.max(1, Math.round(chs.length*2/3));
+  if(splitC>=chs.length) return;
+  let a=(_kwRGB&&_kwRGB.length===3)?_kwRGB:null;
+  if(!a){
+    const cs1=getComputedStyle(document.documentElement);
+    a=parseRgbStr(cs1.getPropertyValue('--awc1').trim())||[255,255,255];
+  }
+  let b=(_kwRGB2&&_kwRGB2.length===3)?_kwRGB2:null;
+  if(!b){
+    const hsl=rgb2hsl(a);
+    b=stdHsl2rgb(hsl[0]+180, hsl[1], hsl[2]);
+  }
+  const c2='rgb('+Math.round(b[0])+','+Math.round(b[1])+','+Math.round(b[2])+')';
+  for(let ci=splitC;ci<chs.length;ci++) chs[ci].style.color=c2;
+}
 function noLyricShow(title, artist){
   title=(title||'').trim();
   artist=(artist||'').trim();
@@ -9814,24 +9934,7 @@ function noLyricShow(title, artist){
   el.classList.add('on');
   const built=buildTrackStrip(el, title, artist);
   const {strip, titleEl, chs, artistEl, fsPx}=built;
-  // 双色歌名：前 2/3 字主题色（继承 --awc1），后 1/3 字第二主题色。
-  // 第二主题色 = 封面第二主色 _kwRGB2；单色封面同双色模板：主色 HSL 色相 +180° 推互补色。
-  // 按最终显示的字符数（含截断省略号）切分，至少留 1 个字给主题色。
-  const splitC=chs.length<=1?chs.length:Math.max(1, Math.round(chs.length*2/3));
-  if(splitC<chs.length){
-    let a=(_kwRGB&&_kwRGB.length===3)?_kwRGB:null;
-    if(!a){
-      const cs1=getComputedStyle(document.documentElement);
-      a=parseRgbStr(cs1.getPropertyValue('--awc1').trim())||[255,255,255];
-    }
-    let b=(_kwRGB2&&_kwRGB2.length===3)?_kwRGB2:null;
-    if(!b){
-      const hsl=rgb2hsl(a);
-      b=stdHsl2rgb(hsl[0]+180, hsl[1], hsl[2]);
-    }
-    const c2='rgb('+Math.round(b[0])+','+Math.round(b[1])+','+Math.round(b[2])+')';
-    for(let ci=splitC;ci<chs.length;ci++) chs[ci].style.color=c2;
-  }
+  applyDualTitleColor(chs);
   // 入场初态：与片头侧标同一条曲线（逐字自上而下落位）
   for(const sp of chs){ sp.style.opacity='0'; sp.style.transform='translateY('+(-PRELUDE_DROP)+'em)'; }
   if(artistEl) artistEl.style.opacity='0';
@@ -9933,6 +10036,151 @@ function noLyricTick(now){
   if(g2!==nl.glow2){ nl.glow2=g2; nl.titleEl.style.setProperty('--nl-g2', g2); }
   if(a1!==nl.ga1){ nl.ga1=a1; nl.titleEl.style.setProperty('--nl-a1', a1); }
   if(a2!==nl.ga2){ nl.ga2=a2; nl.titleEl.style.setProperty('--nl-a2', a2); }
+}
+/* —— 无歌词 · 侧标「灌满」（空心字 → 按进度从底往上灌满）——
+   沿用前奏曲目侧标（buildTrackStrip）。歌名立两份：空心描边副本 + 实心副本，
+   实心副本用 clip-path 自上往下裁掉未灌满的部分：水位 = nowPos()/songDur（整首进度），
+   唱完正好灌满；时长未知时退回按播放位置每 NF_NO_DUR_SEC 秒灌满一轮。 */
+const NF_NO_DUR_SEC=36;       // 时长未知时的兜底：按播放位置每 36 秒灌满一轮
+function noFillDetach(){ if(noFillHideTimer){ clearTimeout(noFillHideTimer); noFillHideTimer=0; } }
+function noFillHide(){
+  if(!noFill && !(asmNoFillEl && asmNoFillEl.classList.contains('on'))) return;
+  noFill=null; noFillKey='';
+  if(!asmNoFillEl) return;
+  noFillDetach();
+  asmNoFillEl.classList.remove('on');
+  noFillHideTimer=setTimeout(function(){
+    noFillHideTimer=0;
+    if(!noFill){ asmNoFillEl.textContent=''; }
+  }, 320);
+}
+function noFillShow(title, artist, dur){
+  title=(title||'').trim(); artist=(artist||'').trim();
+  if(!title){ noFillHide(); return; }
+  const el=asmNoFillEl;
+  if(!el) return;
+  noFillDetach();
+  el.textContent='';
+  el.classList.add('on');        // 先显出来再量（隐藏时量不到尺寸）
+  const wrap=document.createElement('div');
+  wrap.className='nf-wrap';
+  el.appendChild(wrap);
+  const built=buildTrackStrip(wrap, title, artist);
+  const {strip, titleEl, chs, artistEl, fsPx}=built;
+  applyDualTitleColor(chs);
+  // 入场初态（与片头侧标同一条曲线）：实心/空心两份同步逐字自上而下落位
+  for(const sp of chs){ sp.style.opacity='0'; sp.style.transform='translateY('+(-PRELUDE_DROP)+'em)'; }
+  // 空心副本：克隆整条侧标叠在原位（歌手隐藏但占位，歌名才对得齐），字符去实色改描边
+  const ghost=document.createElement('div');
+  ghost.className='nf-ghost';
+  const gStrip=strip.cloneNode(true);
+  ghost.appendChild(gStrip);
+  wrap.appendChild(ghost);
+  const gChs=Array.from(gStrip.querySelectorAll('.pre-ch'));
+  for(const sp of gChs){
+    const c=sp.style.color;
+    if(c) sp.style.setProperty('--nf-c', c);
+    sp.style.removeProperty('color');
+  }
+  // 歌手淡入起点（落位完之后 60ms）
+  const n=Math.max(1, chs.length);
+  const stag=Math.min(PRELUDE_STAG, Math.max(0.012, (PRELUDE_ENTRY_MAX-PRELUDE_RISE-PRELUDE_ART_FADE-0.06)/Math.max(1, n-1)));
+  const key=title+'\u0001'+artist;
+  noFillKey=key;
+  noFill={key, el, wrap, strip, titleEl, gChs, chs, artistEl, fsPx,
+    dur:(typeof dur==='number')?dur:0,
+    stag, artStart:(n-1)*stag+PRELUDE_RISE+0.06,
+    age:0, last:performance.now(), entered:false,
+    lv:-1, cp:'', aop:''};
+}
+function noFillTick(now){
+  const nf=noFill;
+  if(!nf) return;
+  let dt=(now-nf.last)/1000;
+  nf.last=now;
+  if(!(dt>0)||dt>0.1) dt=0.016;
+  nf.age+=dt;
+  // —— 歌名逐字入场（实心 + 空心两份同步，同片头侧标 easeOut 落位）——
+  if(!nf.entered){
+    const total=(Math.max(1, nf.chs.length)-1)*nf.stag+PRELUDE_RISE;
+    if(nf.age>=total){
+      nf.entered=true;
+      for(const sp of nf.chs){ sp.style.opacity='1'; sp.style.transform='none'; }
+      for(const sp of nf.gChs){ sp.style.opacity='1'; sp.style.transform='none'; }
+    }else{
+      for(let i=0;i<nf.chs.length;i++){
+        const t=Math.max(0, Math.min(1, (nf.age - i*nf.stag)/PRELUDE_RISE));
+        const e=1-(1-t)*(1-t)*(1-t);
+        const op=(t<=0)?'0':(t>=1?'1':e.toFixed(3));
+        const tf=(t>=1)?'none':('translateY('+((e-1)*PRELUDE_DROP).toFixed(3)+'em)');
+        nf.chs[i].style.opacity=op; nf.chs[i].style.transform=tf;
+        nf.gChs[i].style.opacity=op; nf.gChs[i].style.transform=tf;
+      }
+    }
+  }
+  // —— 歌手淡入到 0.62（同片头）——
+  if(nf.artistEl){
+    const ak=Math.max(0, Math.min(1, (nf.age-nf.artStart)/PRELUDE_ART_FADE));
+    const ae=1-(1-ak)*(1-ak)*(1-ak);
+    const op=(ae*0.62).toFixed(3);
+    if(op!==nf.aop){ nf.aop=op; nf.artistEl.style.opacity=op; }
+  }
+  // —— 水位 = 整首进度（时长未知时退回按播放位置循环）——
+  let lv;
+  if(nf.dur>0) lv=nowPos()/nf.dur;
+  else lv=(nowPos()%NF_NO_DUR_SEC)/NF_NO_DUR_SEC;
+  lv=Math.max(0, Math.min(1, lv));
+  if(lv!==nf.lv){
+    nf.lv=lv;
+    const cp=(lv>=0.999)?'none':('inset('+((1-lv)*100).toFixed(2)+'% 0 0 0)');
+    if(cp!==nf.cp){ nf.cp=cp; nf.titleEl.style.clipPath=cp; }
+  }
+}
+/* —— 无歌词待机 · 随机池（洗牌袋）——
+   池子 NL_TPL_POOL 每项是一种待机呈现：'dvd' DVD 弹跳 / 'fill' 空心字灌满。
+   一首歌只抽一项、维持到换歌；无放回抽取（袋空再洗；换袋时不与上一首相邻），
+   袋跨歌保留，所以连听几首无歌词的歌不会连着重复同一项。 */
+function nlPickStandby(){
+  if(!nlBag.length){
+    const bag=NL_TPL_POOL.slice();
+    for(let i=bag.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); const t=bag[i]; bag[i]=bag[j]; bag[j]=t; }
+    if(bag.length>1 && bag[0]===nlBagLast){ const j=1+Math.floor(Math.random()*(bag.length-1)); const t=bag[0]; bag[0]=bag[j]; bag[j]=t; }
+    nlBag=bag;
+  }
+  const item=nlBag.shift();
+  nlBagLast=item;
+  return item;
+}
+function nlPoolActivate(st, item){
+  st.cur=item;
+  if(item==='fill') noFillShow(st.title, st.artist, st.dur);
+  else noLyricShow(st.title, st.artist);
+}
+function nlPoolTick(){
+  const st=nlPool;
+  if(!st) return;
+  if(kind!=='title' || layoutMode!=='assemble') nlStandbyHide();
+}
+function nlStandbyHide(){
+  if(nlPool){
+    if(nlPool.cur==='fill') noFillHide();
+    else if(nlPool.cur==='dvd') noLyricHide();
+    nlPool=null;
+  }
+  noFillHide();       // 兜底：池已清但层还留着
+}
+function nlStandbyShow(title, artist, dur){
+  title=(title||'').trim(); artist=(artist||'').trim();
+  if(!title){ nlStandbyHide(); return; }
+  const key=title+'\u0001'+artist;
+  if(nlPool && nlPool.key===key){
+    if(typeof dur==='number' && dur>0) nlPool.dur=dur;
+    return;
+  }
+  nlStandbyHide();
+  const st={key, title, artist, dur:(typeof dur==='number')?dur:0, cur:null};
+  nlPool=st;
+  nlPoolActivate(st, nlPickStandby());
 }
 /* ==================== 长混音 · 电台刻度 ====================
    Swift 对时长 ≥30 分钟的视频不取歌词，恒推 title 态并带 longMix + dur。
@@ -10473,7 +10721,104 @@ const OUTRO_TITLE_DELAY=0.9;    // 进尾奏后多久歌名侧标开始入场（
 const OUTRO_FADE_TITLE=1.2;     // 有落款的尾奏：最后一句退场时长（秒），给歌名侧标让位
 const OUTRO_SINK_AT=3;          // 无落款的尾奏：先按 OUTRO_WINDOW 淡到 8% 残影，3 秒后再起沉到 0
 const OUTRO_SINK_DUR=1.5;       // 残影沉到 0 的时长（秒）
+/* —— 间奏筛选（≥5 秒的句间空档）：独立层 #asmInter 的「省略号」——
+   规则：本句唱完 t1 到下一句开口 nextT0 之间的空档 gap = nextT0 − t1；
+   gap ≥ INTER_GAP_MIN(5s)、本句仍在人声段内（没过 vocalEnd）→ 进间奏：
+     1) t1 起 INTER_OUT 秒内旧句平滑退场（根层透明度乘 smoothstep 系数，0 时留白）；
+     2) t1+INTER_IN 起省略号层入场，nextT0−INTER_EXIT 前开始收；
+     3) 三粒墨点立在列位正中：每声起音点亮下一粒（主色、微放大、INTER_DOT_GLOW 秒内回落旧墨），
+        满三粒从头再来；真实音频取 audioLevel 上升沿，没开真实音频按 p 每 INTER_SYNTH_BEAT 一记；
+   gap < 5s：半字不改（旧句照旧停在最后一帧，等下一句甩镜）。 */
+const INTER_GAP_MIN=5;        // 句间空档门槛（秒）：≥ 才进间奏
+const INTER_OUT=0.5;          // 旧句退场时长（秒，t1 起算）
+const INTER_IN=0.5;           // 省略号层入场时刻（t1 起算，等旧句退干净）
+const INTER_EXIT=0.9;         // 省略号层开始收的时刻（nextT0 前多少秒）
+const INTER_FADE=0.4;         // 层淡入/淡出时长（秒）
+const INTER_DOT_GLOW=0.65;    // 一粒点亮后回落旧墨的时长（秒）
+const INTER_HIT_RISE=0.10;    // 起音：audioLevel 高出包络多少算一记
+const INTER_HIT_MIN=0.12;     // 起音：audioLevel 本身的下限
+const INTER_HIT_GAP=0.16;     // 两次起音的最小间隔（秒）
+const INTER_SYNTH_BEAT=0.9;   // 没开真实音频时的合成拍周期（秒）
+let asmInterOn=false;         // 当前是否显示着省略号层
+let asmInterLit=[-9,-9,-9];   // 三粒各自最近一次点亮的播放位置
+let asmInterNext=0;           // 下一记要点亮第几粒（0..2）
+let asmInterEnv=0;            // 起音检测用的电平包络
+let asmInterLastHit=-9;       // 上一记起音的播放位置（冷却用）
+let asmInterPrevP=null;       // 上一帧播放位置（回拖判重置）
+let asmInterOp=['','',''], asmInterTf=['','',''], asmInterAlpha='';   // 样式值缓存
+const asmInterEl=document.getElementById('asmInter');
+const asmInterDots=asmInterEl?Array.prototype.slice.call(asmInterEl.querySelectorAll('.it-dot')):[];
+function asmInterStateReset(){
+  asmInterLit=[-9,-9,-9]; asmInterNext=0;
+  asmInterEnv=audioLevel; asmInterLastHit=-9; asmInterPrevP=null;
+  asmInterOp=['','','']; asmInterTf=['','','']; asmInterAlpha='';
+}
+function asmInterHide(){
+  if(asmInterOn){ asmInterOn=false; if(asmInterEl) asmInterEl.classList.remove('on'); }
+}
+function asmInterPaint(p){
+  const tA=t1+INTER_IN, tB=nextT0-INTER_EXIT;
+  let alpha=0;
+  if(p>=tA && p<tB+INTER_FADE){
+    if(p<tA+INTER_FADE){ const k=(p-tA)/INTER_FADE; alpha=k*k*(3-2*k); }
+    else if(p<tB) alpha=1;
+    else { const k=1-(p-tB)/INTER_FADE; alpha=k*k*(3-2*k); }
+  }
+  if(!(alpha>0.001) || !asmInterEl || !asmInterDots.length){ asmInterHide(); return; }
+  if(!asmInterOn){
+    asmInterOn=true;
+    asmInterStateReset();
+    asmInterEl.classList.add('on');
+  }
+  // 实时音频没法复现过去：若播放位置往回跳，笔数重新起算
+  if(asmInterPrevP!==null && p<asmInterPrevP-0.25) asmInterStateReset();
+  asmInterPrevP=p;
+  const g=[0,0,0];
+  if(audioAlive()){
+    const lv=audioLevel;
+    const rise=lv-asmInterEnv;
+    if(rise>INTER_HIT_RISE && lv>INTER_HIT_MIN && (p-asmInterLastHit)>INTER_HIT_GAP){
+      asmInterLit[asmInterNext%3]=p;
+      asmInterNext=(asmInterNext+1)%3;
+      asmInterLastHit=p;
+    }
+    asmInterEnv += (lv-asmInterEnv)*(lv>asmInterEnv?0.35:0.06);
+    for(let i=0;i<3;i++){
+      const age=p-asmInterLit[i];
+      if(age>=0 && age<INTER_DOT_GLOW){ const e=1-age/INTER_DOT_GLOW; g[i]=e*e; }
+    }
+  }else{
+    const k=Math.floor((p-tA)/INTER_SYNTH_BEAT);
+    if(k>=0){
+      const age=(p-tA)-k*INTER_SYNTH_BEAT;
+      if(age<INTER_DOT_GLOW){ const e=1-age/INTER_DOT_GLOW; g[k%3]=e*e; }
+    }
+  }
+  for(let i=0;i<3;i++){
+    const el=asmInterDots[i]; if(!el) continue;
+    const gi=g[i];
+    const opS=(0.28+0.67*gi).toFixed(3);
+    if(asmInterOp[i]!==opS){ asmInterOp[i]=opS; el.style.opacity=opS; }
+    const tf=gi>0.02?('scale('+(1+0.35*gi).toFixed(3)+')'):'';
+    if(asmInterTf[i]!==tf){ asmInterTf[i]=tf; el.style.transform=tf; }
+  }
+  const aS=alpha.toFixed(3);
+  if(asmInterAlpha!==aS){ asmInterAlpha=aS; asmInterEl.style.opacity=aS; }
+}
 function asmPaint(p){
+  const gap=nextT0-t1;
+  const inGap=(kind==='lyrics' && t1>0 && gap>=INTER_GAP_MIN && p>=t1 && !(vocalEnd>0 && p>vocalEnd));
+  if(!inGap){ asmInterHide(); asmPaintCore(p); return; }
+  // 旧句退场：先清掉上一帧写进根层的透明度再重画，再乘退场系数（避免逐帧累乘）
+  asmRoot.style.opacity='';
+  asmPaintCore(p);
+  const f=Math.max(0, Math.min(1, (p-t1)/INTER_OUT));
+  const fade=1-f*f*(3-2*f);
+  const base=parseFloat(asmRoot.style.opacity);
+  asmRoot.style.opacity=((isNaN(base)?1:base)*fade).toFixed(3);
+  asmInterPaint(p);
+}
+function asmPaintCore(p){
   if(asmEchoFrozen){ asmPaintEchoInk(p); return; }   // 回声·旧墨回墨：只推墨线，不跑模板
   if(asmTemplate==='kwwall') kwwTick(p);     // 关键词壁纸：句尾提前放大（跟随播放位置，暂停/拖动可对位）
   if(asmTemplate==='flingcard') flcTick(p);  // 甩卡片：句尾推镜/方块/开洞（独立一套状态）
@@ -11278,7 +11623,7 @@ function dpTick(){
 /* ==================== 十一、对外接口 ==================== */
 function render(s){
   lastState=s;
-  if(layoutMode==='dot'){ noLyricHide(); longMixHide(); albumHide(); dpRender(s); return; }
+  if(layoutMode==='dot'){ nlStandbyHide(); longMixHide(); albumHide(); dpRender(s); return; }
   const k=s.kind||'idle';
   if(k!=='lyrics'){
     const changed=(kind!==k);
@@ -11295,20 +11640,20 @@ function render(s){
     if(albumOn){
       albumShow(s.album, s.cur, s.next, (typeof s.dur==='number')?s.dur:0);
       longMixHide();
-      noLyricHide();
+      nlStandbyHide();
     }else if(lmOn){
       albumHide();
       longMixShow(s.cur, s.next, s.dur);
-      noLyricHide();
+      nlStandbyHide();
     }else{
       albumHide();
       longMixHide();
-      // 无歌词曲目侧标（DVD 弹跳）：只在聚集排版、且 Swift 确认「没匹配到歌词」时显示；
-      // 加载中、其它排版、离开 title 都收掉。
+      // 无歌词待机（随机池：DVD 弹跳 / 空心字灌满）：只在聚集排版、且 Swift 确认
+      // 「没匹配到歌词」时显示；加载中、其它排版、离开 title 都收掉。
       if(k==='title' && layoutMode==='assemble' && s.noLyrics){
-        noLyricShow(s.cur, s.next);
+        nlStandbyShow(s.cur, s.next, s.dur);
       } else {
-        noLyricHide();
+        nlStandbyHide();
       }
     }
     // 从歌词切到无歌词/空闲：立刻把聚集层的上一句收干净（不播甩镜、不触发彩蛋），
@@ -11353,7 +11698,7 @@ function render(s){
     return;
   }
   kind='lyrics'; document.body.dataset.kind='lyrics';
-  noLyricHide();       // 拿到歌词：无歌词弹跳层淡出收掉
+  nlStandbyHide();      // 拿到歌词：无歌词待机层（弹跳 / 灌满）淡出收掉
   longMixHide();       // 长混音电台刻度同理
   if(layoutMode==='assemble' && s.album){
     albumShow(s.album, s.cur, s.next, (typeof s.dur==='number')?s.dur:0);
@@ -11442,7 +11787,9 @@ function render(s){
 
 (function loop(){
   const p=nowPos();
+  if(nlPool) nlPoolTick(performance.now());       // 无歌词待机随机池：轮换 / 池失效自愈
   if(noLyric) noLyricTick(performance.now());     // 无歌词曲目侧标：DVD 弹跳（真实时间，不跟歌走）
+  if(noFill) noFillTick(performance.now());       // 无歌词曲目侧标：空心字灌满（水位跟进度）
   if(longMix) longMixTick(performance.now());     // 长混音电台刻度（指针跟 nowPos，暂停冻住）
   if(albumState) albumTick(performance.now());    // 整专画面（B 的曲序映射 / 指针 / 电平发光）
   if(specBar.isOn()) specBar.tick(p);       // 纯音乐：也吃真实播放位置，暂停即冻住
