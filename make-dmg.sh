@@ -1,6 +1,6 @@
 #!/bin/bash
 # 打一个能直接发给别人的 dmg：里面是「LyricPress.app」+ 指向 /Applications 的快捷方式，
-# 拖一下就装好了。产物：build/LyricPress.dmg
+# 拖一下就装好了。产物：build/LyricPress-<版本号>.dmg
 #
 # 关于「朋友的机器上第一次打不开」：
 # 这个 app 只有 ad-hoc 签名、没有做公证，从网上下载后系统会拦一次。
@@ -9,7 +9,8 @@ set -e
 cd "$(dirname "$0")"
 
 APP="build/LyricPress.app"
-OUT="build/LyricPress.dmg"
+VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" src/Info.plist)
+OUT="build/LyricPress-${VER}.dmg"
 
 ./bundle.sh
 
