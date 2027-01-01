@@ -126,8 +126,9 @@
   - **唱到回墨（A，原「提亮」已删）**：保留词在新句开始时底色退成旧墨淡色（`.kp-in` 行内 `color-mix(… 40%, transparent)`，`KP_INK_DIM=0.40`），内叠同字 `.kp-lit` 实墨层（初始 `clip-path: inset(0 0 100% 0)`）；到开口时刻 `it.t` 起把实墨自上而下扫出：`k=clamp((p−ink0)/(ink1−ink0))`，`clip-path: inset(0 0 ((1−k)·100)% 0)`；`ink1=ink0+clamp(下一词.t−ink0, KP_INK_MIN=0.14, KP_INK_MAX=0.45)`（末词封顶 `t1`）。不加光、不缩放；
   - 旧词 `k=clamp((p−tStart)/(tEnd−tStart))`、`d=k²(3−2k)`，`opacity=1−d`、`.kp-in` `scale(1−0.12d)`；
   - 尾奏淡出复用 cardlift 的 `outroTitleTick` + `outroTitleEligible/OUTRO_*`，`asmRoot.style.opacity`。
+  - **性能**：逐 token 的 `transform/opacity` 加值缓存（主列 `_tf/_op`，旧词 `_op/_sc`），值不变不写 DOM；暂停/静止帧不再重复写样式（`asmPaintCardlift` 的 `clApplyClip/clApplyGlyph` 同思路）。
 - **回声·旧墨回墨（A，通用模板；keepedit 之外的 echoLine）**：重复句不再重播模板：
-  - 判定：echo 进入 `asmClear` 时，模板不在 `ECHO_FREEZE_SKIP=['keepedit','cardlift','stretch','kwwall','flingcard']` 且 `asmEchoInkCapture()` 能抓到 token 锚点 → 冻结：上一句成品 DOM 原样留在 `#asm`（不重建、不清空，`asmBuild` 见 `asmEchoFrozen` 提前 return，`asmPaint` 改走 `asmPaintEchoInk`），`asmEchoPush(true)` 把上一句克隆到 `#asmEchoLayer` 当「旧墨」底（留原位 translate(0,0)、`ECHO_INK_OP=0.36`，不左沉）；旧级回声组只左沉一格、淡到 0.10。
+  - 判定：echo 进入 `asmClear` 时，模板不在 `ECHO_FREEZE_SKIP=['keepedit','cardlift','stretch','kwwall','flingcard']`（stairs 加入后名单再加 `'stairs'`，见第 3 条）且 `asmEchoInkCapture()` 能抓到 token 锚点 → 冻结：上一句成品 DOM 原样留在 `#asm`（不重建、不清空，`asmBuild` 见 `asmEchoFrozen` 提前 return，`asmPaint` 改走 `asmPaintEchoInk`），`asmEchoPush(true)` 把上一句克隆到 `#asmEchoLayer` 当「旧墨」底（留原位 translate(0,0)、`ECHO_INK_OP=0.36`，不左沉）；旧级回声组只左沉一格、淡到 0.10。
   - 锚点捕获（`asmEchoInkCapture`，模板无关）：取当前句（=上一句）非空格/非括号 token 及开口 `starts`；扫 `asmRoot` 内叶文本元素（有直接非空文本节点，排除 `.note`/`.gdup`），按「文字匹配 + 位置重叠归并（同 token 多层 base/hot、模具层）/ 乱序兜底 / 最近纵向兜底」映射回 token，汇总每 token 的 `top/bot`（视口坐标），按 `t` 排序成 `anchors`。无锚点则退回旧「同模板原地重播」。
   - 墨线（`asmPaintEchoInk`）：`p≤anchors[0].t` 前沿在首词上方（全隐）；两锚点间按 `(p−t_i)/(t_{i+1}−t_i)` 从 `top_i` 线性走到 `top_{i+1}`；末词用 `dLast=clamp(t1−t_last,0.12,0.55)` 走到 `bot_last`；写 `#asm` 的 `-webkit-mask-image/mask-image: linear-gradient(to bottom, #000 front, transparent front+ECHO_INK_EDGE=1.5px)`，实墨层只在前沿以上显示，以下透出底下的旧墨克隆。纯播放位置函数，暂停/回拖可逆。
   - 清理：`asmClear` 开头复位 `asmEchoFrozen/asmEchoInk` 并清 `#asm` 的 mask；`asmWipe` 同样复位清 mask；`asmClear` 尾部 `asmRoot.opacity` 重置在 `asmEchoFrozen` 时跳过（glitch 不压 0）。
@@ -187,7 +188,7 @@
   - 当前遍 `aj` = 最后一个 `srRepTimes[j] ≤ p` 的 `j`（`srRepTimes[j]` = 单元首词在第 `j` 遍的开口时刻 `starts[首词]`）；
   - 第 1 遍（`aj===0`）：主列 token 各自按 `starts[该词]` 从屏幕右侧滑入（`KP_SLIDE=0.22s` easeOutCubic、前 0.35 线性淡入；未到 `op0` 在右外 `VW−x+40`），实墨（`.kp-lit` 不裁）；
   - 第 2 遍起（`aj≥1`）：主列整列退成旧墨，词 `i` 从 `starts[aj][i]` 起把 `.kp-lit` 实墨自上而下扫回（`k=clamp((p−s)/dur)`，`dur=clamp(同遍下一词开口 − s, KP_INK_MIN=0.14, KP_INK_MAX=0.45)`；同遍末词铺到下一遍首词，末遍末词封顶 `t1`；`clip-path: inset(0 0 (1−k)·100% 0)`）——每唱一遍都重新“描”一遍；
-  - 分身：第 `j` 遍开口起 `q=clamp((p−t_j)/SR_SLIDE=0.32)`，`e=1−(1−q)³`，整组从主列位纯向右滑到阶位（`ox=dx·e, oy=0`，`opacity = op_j·e` 淡入），同时**实心→空心**：每帧对每个分身 token 写 `color = color-mix(… (1−e)·100%, transparent)`（填充淡出）与 `-webkit-text-stroke-color = color-mix(… e·100%, transparent)`（描边显出），变化才写（`_gh` 缓存 `fp|sp`）；落位后填充 0、描边 100%，保持空心轮廓；
+  - 分身：第 `j` 遍开口起 `q=clamp((p−t_j)/SR_SLIDE=0.32)`，`e=1−(1−q)³`，整组从主列位纯向右滑到阶位（`ox=dx·e, oy=0`，`opacity = op_j·e` 淡入），同时**实心→空心**：每帧对每个分身 token 写 `color = color-mix(… (1−e)·100%, transparent)`（填充淡出）与 `-webkit-text-stroke-color = color-mix(… e·100%, transparent)`（描边显出），变化才写（`_gh` 缓存 `fp|sp`）；落位后填充 0、描边 100%，保持空心轮廓；主列/分身的 `transform/opacity` 同样按 `_tf/_op` 值缓存，静止帧只在播放位置变化时写 DOM；
   - 尾奏淡出复用 `outroTitleTick` / `outroTitleEligible` / `OUTRO_*`（同 keepedit）；
   - 清理：`asmWipe` 复位 `srItems/srGhosts/srRepTimes`，build 开头也重置。
 - **不进池、无调试锁**；只有整句为 `U^k` 的行会用到它，其余模板零影响（`keepedit` 行为未改）。

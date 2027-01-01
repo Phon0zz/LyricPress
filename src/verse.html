@@ -6430,15 +6430,19 @@ function asmPaintKeepedit(p){
         else it.litEl.style.clipPath='inset(0 0 '+((1-k)*100).toFixed(2)+'% 0)';
       }
     }
-    it.el.style.transform='translate('+(it.x+tx).toFixed(1)+'px,'+y.toFixed(1)+'px)';
-    it.el.style.opacity=op.toFixed(3);
+    const tf='translate('+(it.x+tx).toFixed(1)+'px,'+y.toFixed(1)+'px)';
+    if(it._tf!==tf){ it._tf=tf; it.el.style.transform=tf; }
+    const opS=op.toFixed(3);
+    if(it._op!==opS){ it._op=opS; it.el.style.opacity=opS; }
   }
   // 退场旧词：随所属间隙时间窗淡出并微缩
   for(const o of kpOld){
     const k=cl((p-o.tStart)/Math.max(0.001, o.tEnd-o.tStart));
     const d=k*k*(3-2*k);
-    o.el.style.opacity=(1-d).toFixed(3);
-    o.inEl.style.transform=d>0?('scale('+(1-0.12*d).toFixed(3)+')'):'';
+    const opS=(1-d).toFixed(3);
+    if(o._op!==opS){ o._op=opS; o.el.style.opacity=opS; }
+    const sc=d>0?('scale('+(1-0.12*d).toFixed(3)+')'):'';
+    if(o._sc!==sc){ o._sc=sc; o.inEl.style.transform=sc; }
   }
   asmRoot.style.opacity=outOp.toFixed(3);
 }
@@ -6614,8 +6618,10 @@ function asmPaintStairs(p){
       else lit='inset(0 0 '+((1-q)*100).toFixed(2)+'% 0)';
     }
     if(it._lit!==lit){ it._lit=lit; it.litEl.style.clipPath=lit; }
-    it.el.style.transform='translate('+(it.x+tx).toFixed(1)+'px,'+it.y.toFixed(1)+'px)';
-    it.el.style.opacity=op.toFixed(3);
+    const tf='translate('+(it.x+tx).toFixed(1)+'px,'+it.y.toFixed(1)+'px)';
+    if(it._tf!==tf){ it._tf=tf; it.el.style.transform=tf; }
+    const opS=op.toFixed(3);
+    if(it._op!==opS){ it._op=opS; it.el.style.opacity=opS; }
   }
   for(const g of srGhosts){
     const q=cl((p-g.t)/SR_SLIDE), e=1-Math.pow(1-q,3);
@@ -6624,8 +6630,10 @@ function asmPaintStairs(p){
     const fp=Math.round((1-e)*100), sp=Math.round(e*100);
     const gh=fp+'|'+sp;
     for(const tk of g.tokens){
-      tk.el.style.transform='translate('+(tk.x+ox).toFixed(1)+'px,'+(tk.y+oy).toFixed(1)+'px)';
-      tk.el.style.opacity=op.toFixed(3);
+      const tf='translate('+(tk.x+ox).toFixed(1)+'px,'+(tk.y+oy).toFixed(1)+'px)';
+      if(tk._tf!==tf){ tk._tf=tf; tk.el.style.transform=tf; }
+      const opS=op.toFixed(3);
+      if(tk._op!==opS){ tk._op=opS; tk.el.style.opacity=opS; }
       if(tk._gh!==gh){
         tk._gh=gh;
         tk.inEl.style.color='color-mix(in srgb, var(--awc1, var(--c1, #fff)) '+fp+'%, transparent)';
