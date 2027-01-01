@@ -6,9 +6,221 @@
 
 ---
 
-## v1.1.23 → 下一版（未发布；始于 2027-01-01）
+## v1.1.23 → v1.1.24（2027-01-01 发布，tag `v1.1.24`）
 
-状态：暂无改动。
+状态：已发布。本段共 3 项：1. **cardlift 卡片抬字（定稿，入副歌随机池）**（左入右出扫动 + 双排左 2/3 右 1/3 紧贴 + 右列底部对齐 + 专属彩蛋「回洗」`CL_EGG_P=0.18`；调试锁已删、概率已固化 `const`；副歌池 14→15 项，主歌池不变）；2. **keepedit 保留编辑（定稿，规则触发·不进随机池）**（近似相邻句共享词原位保留 + 差异原地增删换 + **唱到旧墨回墨（A）**；回声统一改走旧墨回墨——冻结上一句成品 + 墨线裁切实墨层，模板无关；run 内不甩镜，进出靠跨模板甩镜）；3. **stairs 同源分身阶梯（定稿，规则触发·不进随机池）**（同句内连续重复同一词块的整句专用：主列只留一份、逐遍旧墨回墨，第 2 遍起每遍开口克隆一份分身纯向右踏一阶，滑出途中由实心渐变为空心描边（1px 轮廓））。全部已 `./build.sh` 重装；Win 端同步见本段末尾清单。
+
+### 1. cardlift 新模板：卡片抬字（action/card-lift · 每个字一张卡片 · 已定稿入副歌池）
+
+**方向**
+- 绪：「查看 kwcard 的卡片实现方式，现在新建一个模板，让每个字按唱到的顺序像那样被卡片送上来」。
+- 复用 kwcard 的卡片语言（主题色实心长方形、关键词卡片先行/退去露字），但**每个字各有一张卡**（中文一字一张、英文整词一张），按唱到的顺序由卡片送进字格。
+- 迭代（2027-01-01 晚，绪进调试模式）：**不要从上往下，改成和 kwcard 一样从左出现，但在这个模板从右边滑出**。于是卡片不再位移，改为纯 `clip-path` 扫动：唱到时右边界往右退（从左扫入，同 kwcard 扫色方向），离场时左边界往右收（向右扫出）。
+- 迭代（第 2 步）：**和 stretch 一样双排，左列占 2/3 的词、右列占 1/3，两排紧贴**。整句按非空格 token 数拆分（`leftN=round(total*2/3)`，total≥2 时左右各至少 1 个），左列 `.cl-line.cl-col-l` 排前 2/3、右列 `.cl-line.cl-col-r` 排后 1/3；两列各自竖排流式、顶端对齐、整块水平/垂直居中；列间缝隙 = 两侧卡片留边（`2×0.18em`）+ `CL_GAP=0.12em`（卡片外沿之间实际 2.64px，紧贴）。空格跟随前一个非空格所在列，列首/列尾空格裁掉；括号 token 仍不进正文；右列无词（单字句）时不建右列。
+
+**行为**
+- 结构：`.cl-line` 竖排流式容器（列位同 kwcard：屏幕水平中心线、整句垂直居中，括号 token 不进正文，空格 nbsp 占位）；每 token = `.cl-ch`（relative）：
+  - 双排：`.cl-col-l`（左 2/3 词）/`.cl-col-r`（右 1/3 词）两个 `.cl-line` 兄弟容器，各自独立排版；右列底部对齐（`translate` 的 y = topY + blockH - rh，右列底边与左列底边齐平）。
+  - `.cl-glyph` 底字（主题色 `a`，默认 `opacity:0`，卡片到位那一帧起显形；底字与卡片同色，被卡片盖住时天然隐形）；
+  - `.cl-mask` 字格小窗（absolute，四边各扩 `-0.18em` 横 / `-0.08em` 纵，`overflow:hidden`）；
+  - `.cl-card` 卡片（absolute 填满小窗，`padding:0.08em 0.18em` → 内容盒正好 = 字格；背景 `a`）；内含 `.cl-ink` 反色墨字（与底字同字体/字号/排版，墨色按 `a` 相对亮度二选一：`L>0.5` 用 `rgb(18,18,18)`、否则白，同 duotone 章上墨）。
+- 节奏（`asmPaintCardlift` 按播放位置 `p` 逐帧算，暂停冻住、回拖复原；`s0=starts[tk.a]`；卡片不再位移，只用 `clip-path`）：
+  - 唱到前：`clip-path: inset(0 100% 0 0)`（`CL_HIDE`）、底字 `opacity 0`（整格不可见）；
+  - 唱到：`CL_RISE=0.20s` 内 `clip-path: inset(0 (1−e)·100% 0 0)`，`e=1−(1−k)³`（cubic easeOut）——右边界往右退，卡片从左扫入把反色墨字带出来（底字仍隐藏）；
+  - 落位：停 `CL_HOLD=0.08s`，`clip-path: inset(0 0 0 0)`（`CL_FULL`），卡片满窗、底字显形（被卡片盖住）；
+  - 离场：`CL_EXIT=0.24s` 内 `clip-path: inset(0 0 0 e·100%)`（`e=k²` easeInQuad）——左边界往右收，**卡片向右扫出**，底下同色的主题色字从左往右露出；扫尽后 `clip-path: inset(0 0 0 100%)`（`CL_GONE`），只剩主题色字。
+- 彩蛋「回洗」（2027-01-01 第 4 步，绪：「做出回洗效果 概率 debug 给我」）：整句最后一张卡扫出完毕（`max(s0)+t3`）后停 `CL_EGG_DELAY=0.10s`；若本句抽中（每句在 build 时按 `CL_EGG_P` 抽一次，不按字抽），全部卡片按读序（左列上→下，再右列上→下）用压缩时长重演一遍三拍——扫入 `CL_EGG_RISE=0.13s`（cubic easeOut）、落位停 `CL_EGG_HOLD=0.04s`、扫出 `CL_EGG_EXIT=0.15s`（easeInQuad），相邻字起扫错开 `CL_EGG_STAG=0.03s`。重演时该字先回 `CL_HIDE` + 底字藏（字短暂消隐）、卡片带墨字扫入、扫出露底字，像整句被重新印了一遍。到下一换句点 `nextT0` 不够播完整段就压小字间距（`avail/(n-1)`），余量 `<0.05s` 本句不演（避免刚起洗就被甩镜截断）。全程纯按播放位置 `p` 算：暂停冻住、回拖复原。
+- 彩蛋概率（定稿固化）：`const CL_EGG_P=0.18`（每句 18%，同 squashpop 余震量级；调试期曾用 `let` 便于控制台改，定稿按 `SP_SHOCK_P` 惯例改回 `const` 写死）。其余参数（`CL_EGG_DELAY/RISE/HOLD/EXIT/STAG`）均为 `const`，调参需改源码。
+- 参数调优记录：初版垂直方案离场用 `translateY(-H)` 滑出小窗 → 墨字上移与底字露出形成双影；改 `clip-path` 擦除后无重影。垂直方案的窗外位移需要 `CL_OFF=2px` 防亚像素漏线；改横向 `clip-path` 扫动后不再有窗外位移，`CL_OFF` 与 `translateY` 逻辑一并删除。
+- 样式为全局 `.cl-*`（不以 `#asm` 限定）：甩镜/回声/彩蛋克隆后同套样式继续生效，无需另写克隆层副本。
+
+**接入点**
+- CSS 主块在 flingcard 之后、点阵屏之前（`.cl-line/.cl-ch/.cl-wd/.cl-sp/.cl-glyph/.cl-mask/.cl-card/.cl-ink`）。
+- JS：`asmBuildCardlift(baseX, base, metaIdx)` + `asmPaintCardlift(p)`，插在 `asmBuildKwcard` 之后；`asmBuild` 分派、`asmPaint` 分派各一行；`baseX` 居中名单加 `cardlift`；`asmShouldWhip()` 加 `cardlift`；`asmClear` 三处克隆选择器串加 `.cl-line`、两处 writing-mode 固化 classList 加 `cl-line`；彩蛋改色跳过名单加 `eggPrevTpl!=='cardlift'`（两色同一主色、改色无意义）。
+- 常量（glitch 常量区之后）：`CL_RISE=0.20`、`CL_HOLD=0.08`、`CL_EXIT=0.24`、`CL_HIDE='inset(0 100% 0 0)'`、`CL_FULL='inset(0 0 0 0)'`、`CL_GONE='inset(0 0 0 100%)'`、`CL_PADX=0.18`（卡片横向留边 em，须与 CSS 同步）、`CL_GAP=0.12`（双排列间卡片外沿缝隙 em）。
+- 调试锁（调试期用过，定稿已删）：`let ASM_DEV_LOCK='cardlift'` + `pickAsmTemplate` 开头分支；定稿时连同分支一并删除。
+- 入池：`ASM_POOL.chorus` 末尾追加 `'cardlift'`（14 → 15 项）；`ASM_POOL.verse` 不动（9 项，不含 cardlift）；池注释更新为「squashpop、wedge、cardlift 只在副歌」。`asmShouldWhip()`、彩蛋改色跳过名单、`baseX` 居中名单此前已含 cardlift，无需再改。
+
+**验证**（无头 Edge，1440×900，强制池 `cardlift`；句「夜风掠过霓虹街角」starts 10/12.4/13.1/13.6/14.0/14.5/15.0/15.4）
+- 对齐：首字 ch/底字 rect 707.4,354.9,25.3,23.8；墨字 rest 时与底字 rect 逐项差 0（中文、英文词 `I/love/you` 均 0）；小窗 33.2×27.3，`H=27.27`、`H0=29.27`。
+- 时序：9.95 `ty 29.27 / clip auto / gl 0` → 10.05 `12.35` → 10.10 `3.66` → 10.15 `0.46` → 10.20 `0`（gl 0 边界帧）→ 10.27 `gl 1` → 10.30 clip `0.69%` → 10.32 `2.78%` → 10.40 `25%` → 10.45 `50.17%` → 10.50 `84.03%` → 10.52 `100%`；回拖 15.55→10.10 复原 `ty 3.66 / clip auto / gl 0`。
+- 场景：中文 8 字 / 带标点 11 字 / 32 字长句（整列 784px 内居中）/ 单字「啊」/ 英文混排 `I love you 霓虹街角` 全部正常；浅色主色 `#FFD166` 墨字 `rgb(18,18,18)`、深色 `#E63946` 墨字白；空格不建卡。
+- 重复句回声：第 2 句同文走 echo——1 组、`op 0.25`、translate `(-25.3,18.7)`、组内 `.cl-line` 1 条（`writing-mode: vertical-rl`）、卡片底色与内联 transform 保留；克隆层对照原句终态无异常。
+- 跨模板甩镜（cardlift→wedge）：`asmDissolveRoot` 内 `.cl-line` 1 条、内层 40 节点、甩镜正常；彩蛋留屏（强制命中）：egg 层 1 个 `.cl-line`、8 张卡 `ty 0`、底字 op 1、未改色、显形正常。
+- `err=[]`；`node --check` 通过。预览归档 `cardlift-preview/01-column-states.png ~ 09-egg.png`（工作区，未进 git）。
+
+**验证（横向版，2027-01-01 晚）**
+- 调试锁：真实池下 `idx=0`（原走 intro `flow`）也落到 `cardlift`（`hasFlow=false`）；换句（副歌池、idx=5）仍为 `cardlift`；连续 12 句 render 无报错。
+- 时序（首字）：9.95 `clip inset(0 100% 0 0) gl0` → 10.05 `inset(0 42.19% 0 0)` → 10.10 `inset(0 12.5% 0 0)` → 10.19 `inset(0 0.01% 0 0)` → 10.20 `inset(0 0% 0 0) gl0` → 10.27 `inset(0 0 0 0) gl1`（落位）→ 10.30 `inset(0 0 0 0.69%)` → 10.40 `inset(0 0 0 25%)` → 10.50 `inset(0 0 0 84.03%)` → 10.51 `inset(0 0 0 91.84%)` → 10.55 `inset(0 0 0 100%)`；回拖 10.10 复原 `inset(0 12.5% 0 0) gl0`。
+- 重复句回声：1 组 `op 0.25` translate `(-25.3,18.7)`，组内 `.cl-line` 1 条、8 张卡保留；彩蛋留屏（`Math.random=()=>0` 强制命中）：egg 层 1 个 `.cl-line`、8 张卡、`writing-mode: vertical-rl`、克隆保留；`err=[]`、pageerror 空。
+- 预览新增 `cardlift-preview/10-horizontal-frames.png`、`11-horizontal-column.png`、`12-horizontal-english.png`；`node --check` 通过。
+
+**验证（回洗彩蛋，2027-01-01 晚）**
+- `CL_EGG_P=1` 强制命中、8 字句（`nextT0=17`、末字 `s0=15.4`、`lastEnd=15.92`、起洗 16.02）：15.90 全终态 → 16.00 全终态 → 16.05 首字 `inset(0 45.52% 0 0)/gl0` → 16.10 `inset(0 5.69% 0 0)/gl0` → 16.16 首字满窗/gl1、第 5 字扫入 60.58% → 16.24 首字扫出 11.11%、第 5 字 1.23%、第 8 字 78.65% → 16.40 首字 100%、末字满窗 gl1 → 16.48 末字扫出 28.44% → 16.55 全 `inset(0 0 0 100%)` 终态；读序正确（左列 0–4 先、右列 5–7 后）。回拖 16.05 复原为首字 45.52%/gl0，15.90 全终态。
+- `CL_EGG_P=0`：16.05/16.16/16.30 全程终态无重演。紧句尾 `nextT0=15.95`：`clEggOn=true` 但 `rlBase=-1` 不演；`nextT0=16.45`（avail 0.09s）：字距自动压到 ~0.0129s，各字依次重演仍完整。
+- 回洗进行中换句：下一句正常、无残留；重复句回声正常（1 组）；回洗完成后 16.6 全 8 字 `CL_GONE/gl1`；`err=[]`、pageerror 空、`node --check`、`./build.sh` 重装一致。
+- 预览归档 `cardlift-preview/20-egg-rewash-frames.png`（15.96→16.58 十二帧，1440×900 取字块）。
+
+**验证（双排，2027-01-01 晚）**
+- 8 字「夜风掠过霓虹街角」→ 左 5 字「夜风掠过霓」/右 3 字「虹街角」；两列 `translate(689.4,390.6)` 与 `translate(725.3,390.6)`，列宽均 25.3，列间行盒距 10.56px，卡片外沿实测缝隙 `2.7px`（=0.12em），整块中心 x=720。
+- 11 字带标点「夜风，掠过霓虹街角。」：左 7（含 2 标点）/右 3；26 字长句：左 17/右 9（左列高 404、右列 213.9，右列落下 190.1 后底边同为 652，长句仍在屏内垂直居中）；英文混排 `I love you 霓虹街角`（7 个非空格 token）：左 5（`I love you 霓虹`）/右 2（`街角`），空格归左列。
+- 边界：单字「啊」只建左列 1 字；2 字「夜风」左 1 右 1；3 字「夜风掠」左 2 右 1，块中心均 720。
+- 动画/克隆：首字 9.95 `inset(0 100% 0 0)` → 10.10 `12.5%` → 10.27 满窗 → 10.45 `inset(0 0 0 50.17%)` → 15.6 两列全 `inset(0 0 0 100%)`，回拖 10.10 复原；重复句回声组内 2 条 `.cl-line`（卡数 [5,3]、各带原 translate、writing-mode 固化 vertical-rl、op 0.25）；彩蛋留屏 2 条 `.cl-line`；`err=[]`、pageerror 空；`node --check`、`./build.sh` 重装一致。
+- 底部对齐验证：8 字左列 y 390.6 高 118.8 底 509.4、右列 y 438.1 高 71.3 底 509.4（底差 0，顶差 47.5）；26 字底差 0；英文 `I love you 霓虹街角` 左底 535.8 / 右底 535.8（底差 0）；回声克隆两列 transform 保留（`689.4,390.6` / `725.3,438.1`）。
+- 预览归档 `cardlift-preview/13-two-col-8.png`、`14-two-col-26.png`、`15-two-col-en.png`、`16-bottom-8.png`。
+
+**验证（定稿入池，2027-01-01 晚）**
+- 删除 `ASM_DEV_LOCK` 后 `typeof ASM_DEV_LOCK==='undefined'`；`CL_EGG_P` 为 `const 0.18`。
+- 池：`chorus` 15 项含 `cardlift`（末尾）；`verse` 9 项不含。
+- 直接抽签副歌 60 句 = 4 轮 × 15：15 个模板各 4 次、每轮 15 个各不相同、每轮都有 cardlift、最长连 1；主歌 27 句 = 3 轮 × 9：9 个各 3 次、无 cardlift、最长连 1。
+- 真实 render：副歌连跑 30 句（句句不同避免回声）→ 15 模板各 2 次；第 4 句抽到 cardlift，两列 `.cl-line`（`translate(688.9,383.1)` / `(725.8,445.6)`）、9 张卡、终态 `inset(0 0 0 100%)`；前奏 `idx=0` 恢复走 `flow`（`hasFlow=true`）；`err=[]`、pageerror 空、`node --check`、`./build.sh` 重装一致（版本仍 1.1.23）。
+
+**状态**
+- **已定稿并入副歌池**：`./build.sh` 已重装 `/Applications/LyricPress.app`（安装包 `verse.html` 与 src `cmp` 一致，版本仍 1.1.23）。双排布局为「左列顶对齐、右列**底部对齐**」；专属彩蛋「回洗」`const CL_EGG_P=0.18`。
+- 可调：`CL_RISE / CL_HOLD / CL_EXIT`、`CL_GAP`、`CL_EGG_*`、卡片留边（CSS `.cl-mask` ±0.18em/±0.08em 与 `.cl-card` padding 需同步）、墨色阈值 `L>0.5`。
+- 已知小项：标点也按普通 token 建卡（红卡白逗号）；kwwall 锁定末句推镜成色块（旧问题，未动）。
+
+**Win 端同步**
+- 只需随 `verse.html` 同步（`sync-assets.sh`）：新模板全在前端（CSS+JS），Mac/Win 共用；字体为 PingFang SC / Futura（Win 已有替身映射），无新增字体资源、无 Swift 改动。
+
+---
+
+### 2. keepedit 新模板：保留编辑（action/keep-edit · 近似相邻句群 · 规则触发 · 不进随机池 · 已定稿）
+
+**方向**
+- 绪：「现在缺少一个『近似相邻歌词排版』的方式」，以 Tyler, The Creator《EARFQUAKE》为例：相邻两句大部分重复、只换/增/删个别词（`'Cause you make my earth quake` → `Oh, you make my earth quake`、`For real, for real this time` → `For real, for real, for real this time`），需要单独一个模板处理。
+- 绪定的规则（全部照做）：
+  1. **第一句唱完后，保留它与第二句相同的部分**；第二句**不改动相同的部分**，直接在它前/后添加字使这一句成为第二句歌词，**落点原位保留**；
+  2. 中间有不同：**把相同部分分开、从右侧插入**（让位是设计出来的，要有一个打开/收缩来适配下一句的词）；
+  3. 重复的部分被唱到也做**播放进度效果**（初版发亮一下，后改为「旧墨回墨」，见下）；
+  4. 删除也要有：**合拢**；
+  5. run 内部**不甩镜**，直到模板结束后自然甩走给下一句不同的句子；
+  6. 模板内重复部分本身相当于关键词，**本模板不做关键词特化**；
+  7. 完全相同的句子仍走 `echoLine`（定格回声），不进 keepedit 的差异编辑。
+- **迭代（2027-01-01 晚）**：
+  - 绪：「发光效果太大 轻微发光就好」→ 先调柔（`KP_PULSE_SCALE 0.10→0.03`、发光色主题色 45% 透明、半径随强度 0.28em 封顶）。
+  - 绪：「echoline 也是有点过于亮了 但是先不要去改 我们想想有没有更好的播放进度方案」→ 我列四种（墨量灌回 A / 侧轨进度 B / 聚光带 C / 字阶点亮 D），推荐 A。
+  - 绪：「我觉得可以做 A，做好 A echoline 也去做 A 试试」→ ① keepedit 的「唱到提亮」整体换成**旧墨回墨**（删 `KP_PULSE_*`/`KP_GLOW_COL`）；② 回声（`echoLine`）除 skip 名单外不再重播模板，改走同一套「旧墨回墨」：冻结上一句成品 DOM 当实墨层，底层垫淡墨克隆，按本句开口时刻自上而下推一条墨线（mask 裁切实墨层）——模板无关、不加光、不闪。
+  - 绪验收：「可以 我觉得做的很好」→ 本轮定稿（keepedit + 回声 A），已写入 DEVLOG/DESIGN，安装包已重装，等绪挑相邻句相近的歌实机试。
+- **状态**：已定稿（规则触发、不进随机池，无调试锁）。验收后随 v1.1.24 发布。
+
+**行为**
+- **触发（规则，不抽签）**：`render()` 里 assemble 分支、`pickAsmTemplate` 之前：
+  - 续演：`asmTemplate==='keepedit' && asmPrevText && curText && kpSim(asmPrevText, curText)>=KP_SIM` → 保持 `keepedit`，`sameRun` 照常记账；
+  - 起点：`curText && s.next && kpSim(curText, s.next)>=KP_SIM` → 强制 `setAsmTemplate('keepedit')`；若上一句也是 keepedit 但与本句不相似（上一段 run 刚断又起新 run），把 `asmPrevTemplate` 置哨兵 `'__kpbreak'`，强制跨模板甩镜并让 build 当全新句；
+  - 跨模板进入/退出走既有甩镜（`asmClear` 依据 `asmPrevTemplate!==asmTemplate`）；`keepedit` **不进 `asmShouldWhip()`** → run 内重建不甩镜；
+  - 相同句仍先命中 `echoLine`（`curText===lastCurText` 优先），回声句重演 keepedit，之后有快照可续演。
+- **token 分组**（`kpGroupChars`）：内容单元 = 中文一字 / 英文整词（`tokenize` 非空格 token）；纯标点（`，。、！？；：…—,.!?;:'"“”‘’()（）【】[]《》~～-`）并入相邻单元：**紧贴前词的收进前词尾巴**（`complication,`、`Oh,`、`'Cause` 的前引号）、**被空格隔开的留给后一个词当前缀**（`fault (Girl)` 的左括号不粘到 `fault` 上）；句首悬空标点攒成前缀贴第一个词。Punctuation 不单独参与 diff（避免只共享括号被判相似）。
+- **相似度与对齐**：`kpNorm` 小写（英文大小写不敏感）；`kpAlign` 先裁公共前缀、再裁公共后缀，中段 DP LCS（`Uint16Array`），返回 `[prevIdx, curIdx]` 对；`kpSim = pairs / min(句A token 数, 句B token 数)`，阈值 `KP_SIM=0.6`。
+- **版面**（`asmBuildKeepedit(baseX, base, metaIdx)`，基准 x = `VW/2`，`baseX` 居中名单已加 `keepedit`）：竖排列，token 间距 `KP_GAP=0.06×fs`；原文词间空格不渲染空格块，折算成竖向间隔 `KP_SPACE=0.34×fs`（存 `gb`，`stepAfter` 计入）。每个 token 一个 `.kp-tok`（内含 `.kp-in`）；保留词在 `.kp-in` 内再叠一层同字 `.kp-lit` 实墨层（见下「唱到回墨」），英文词 `kp-wd`（Futura 侧躺）、括号词 `kp-meta`（0.72em、`opacity .55`）。
+- **续演（对齐成功）**：
+  - 保留 token 沿用上句快照的 `w/h/gb/x/y`（不重新量），`x` 钉原坐标，anchor = 第一个保留 token，向上/向下按 `r1(…+h+S+gb)` 递推整列 `ys`；锚点锚在原位，整列不重新居中；
+  - 间隙 `bounds=[(-1,-1)] + pairs + [(prevToks.length, curToks.length)]`；只有**夹在两个保留对之间**（`mid`）的间隙推动后续保留词让位/合拢：`hIns = curSpan − direct`、`hDel = prevSpan − direct`（`curSpan/prevSpan` 为左右保留词间整段跨度、`direct` 为两端保留词直接步进），`curD/prevD` 一并写到 `item.prevY` 让快照记终态位防漂移；
+  - 间隙时间窗：有插入 `tEnd=首个新词.t`、`tStart=max(t0, tEnd−KP_OPEN)`（提前量不跨句）；纯删除 `tStart=t0`、`tEnd=tStart+KP_CLOSE`；
+  - 退场旧词：对 `del` 在上一句原位建 `.kp-old`（`kpOld`）；有补位新词时旧词留到新词开滑那刻（`tEnd`）才退，0.22s 淡出（避免替换槽位空窗）；纯删除则句首直接退；
+  - 快照 `kpSnap={text, items:[{s,k,meta,gb,x,y,w,h}]}`，保留词 `y = r1(prevY + Σmid(hIns−hDel))`（本句唱完的最终显示位）。
+- **全新句（run 起点/无快照）**：整列按 `r1` 0.1px 格累进计算后垂直居中（`topY = clamp((VH−blockH)/2)`），所有 token 标 `role:'ins'`，按各自 `wt` 从右入场。
+- **绘制**（`asmPaintKeepedit(p)`，全部是播放位置 `p` 的纯函数，暂停冻住、回拖复原）：
+  - 保留词 `y = prevY + Σ_{mid && leftRank<rank}(hIns·o − hDel·d)`：打开 `o=1−(1−k)³`（easeOutCubic，`k` 在 `[tStart,tEnd]`）、收拢 `d=k²(3−2k)`（smoothstep），`op=1`；
+  - 新词 `dt=p−it.t`：`dt≤0` 隐藏于屏幕右外 `x=VW−it.x+40`；`0<dt<KP_SLIDE`（0.22s）easeOutCubic 滑到原位、前 0.35 时长内淡入；之后 `op=1, tx=0`；
+  - **唱到回墨（A，原「提亮」已删）**：保留词在新句开始时底色退成旧墨淡色（`.kp-in` 行内 `color-mix(… 40%, transparent)`，`KP_INK_DIM=0.40`），内叠同字 `.kp-lit` 实墨层（初始 `clip-path: inset(0 0 100% 0)`）；到开口时刻 `it.t` 起把实墨自上而下扫出：`k=clamp((p−ink0)/(ink1−ink0))`，`clip-path: inset(0 0 ((1−k)·100)% 0)`；`ink1=ink0+clamp(下一词.t−ink0, KP_INK_MIN=0.14, KP_INK_MAX=0.45)`（末词封顶 `t1`）。不加光、不缩放；
+  - 旧词 `k=clamp((p−tStart)/(tEnd−tStart))`、`d=k²(3−2k)`，`opacity=1−d`、`.kp-in` `scale(1−0.12d)`；
+  - 尾奏淡出复用 cardlift 的 `outroTitleTick` + `outroTitleEligible/OUTRO_*`，`asmRoot.style.opacity`。
+- **回声·旧墨回墨（A，通用模板；keepedit 之外的 echoLine）**：重复句不再重播模板：
+  - 判定：echo 进入 `asmClear` 时，模板不在 `ECHO_FREEZE_SKIP=['keepedit','cardlift','stretch','kwwall','flingcard']` 且 `asmEchoInkCapture()` 能抓到 token 锚点 → 冻结：上一句成品 DOM 原样留在 `#asm`（不重建、不清空，`asmBuild` 见 `asmEchoFrozen` 提前 return，`asmPaint` 改走 `asmPaintEchoInk`），`asmEchoPush(true)` 把上一句克隆到 `#asmEchoLayer` 当「旧墨」底（留原位 translate(0,0)、`ECHO_INK_OP=0.36`，不左沉）；旧级回声组只左沉一格、淡到 0.10。
+  - 锚点捕获（`asmEchoInkCapture`，模板无关）：取当前句（=上一句）非空格/非括号 token 及开口 `starts`；扫 `asmRoot` 内叶文本元素（有直接非空文本节点，排除 `.note`/`.gdup`），按「文字匹配 + 位置重叠归并（同 token 多层 base/hot、模具层）/ 乱序兜底 / 最近纵向兜底」映射回 token，汇总每 token 的 `top/bot`（视口坐标），按 `t` 排序成 `anchors`。无锚点则退回旧「同模板原地重播」。
+  - 墨线（`asmPaintEchoInk`）：`p≤anchors[0].t` 前沿在首词上方（全隐）；两锚点间按 `(p−t_i)/(t_{i+1}−t_i)` 从 `top_i` 线性走到 `top_{i+1}`；末词用 `dLast=clamp(t1−t_last,0.12,0.55)` 走到 `bot_last`；写 `#asm` 的 `-webkit-mask-image/mask-image: linear-gradient(to bottom, #000 front, transparent front+ECHO_INK_EDGE=1.5px)`，实墨层只在前沿以上显示，以下透出底下的旧墨克隆。纯播放位置函数，暂停/回拖可逆。
+  - 清理：`asmClear` 开头复位 `asmEchoFrozen/asmEchoInk` 并清 `#asm` 的 mask；`asmWipe` 同样复位清 mask；`asmClear` 尾部 `asmRoot.opacity` 重置在 `asmEchoFrozen` 时跳过（glitch 不压 0）。
+- **清理**：`asmWipe` 复位 `asmPrevText=''; kpSnap=null; kpItems=[]; kpGaps=[]; kpOld=[]`。
+- **不进池、不走甩镜**：`ASM_POOL` 未加 `keepedit`，`asmShouldWhip()` 未加；只有相邻相似句触发。跨模板进入时 `setAsmTemplate('keepedit')` 自动走跨模板甩镜；退出后下一句不同时 `asmPrevTemplate==='keepedit'` 走跨模板甩镜，`asmClear` 选择器含 `.kp-tok` 克隆旧句进消散层（两处克隆选择器 + `freezeAsmFonts` 的 `SEL` 已加 `.kp-tok`/`.kp-old`/`.kp-in`）。
+
+**接入点**
+- CSS 主块：`.cl-line .cl-ink{display:block;}` 之后（`.kp-tok/.kp-old`、`.kp-wd`、`.kp-meta`、`.kp-in`、`.kp-lit`；`.kp-in` 加 `position:relative`，`.kp-lit` 绝对定位叠同字实墨层），全局类不以 `#asm` 限定；头部有规则注释。
+- JS 常量与函数：`const KP_SIM=0.6; KP_OPEN=0.16; KP_SLIDE=0.22; KP_CLOSE=0.22; KP_INK_DIM=0.40; KP_INK_MIN=0.14; KP_INK_MAX=0.45; KP_GAP=0.06; KP_SPACE=0.34;` + `let kpSnap=null, kpItems=[], kpGaps=[], kpOld=[];`；核心块插在 `// —— hollowline（整齐空心灌入）` 之前；`lastCurText` 附近加 `let asmPrevText=''`。
+- 回声 A：`ECHO_INK_OP=0.36`、`ECHO_INK_EDGE=1.5`、`ECHO_FREEZE_SKIP=[…]`、`let asmEchoFrozen=false, asmEchoInk=null`（`ECHO_MAX` 之后）；`asmEchoInkCapture()` / `asmPaintEchoInk(p)` 插在 `asmEchoPush` 之前；`asmEchoPush(ghost)` 加 ghost 分支；`asmClear` 开头复位 + echo 分支试 freeze；`asmBuild`、`asmPaint` 开头各一行 frozen 早退；`asmClear` 尾 opacity 重置加 `!asmEchoFrozen`；`asmWipe` 复位。
+- `render()` 开头：`const curText=s.cur||''; asmPrevText=lastCurText; echoLine=…; lastCurText=curText;`。
+- `render()` 模板分支两条（续演 + 起点，均在 `else if(idx===0)` 之后、`else{ pickAsmTemplate }` 之前）。
+- `asmWipe` 追加 `asmPrevText=''; kpSnap=null; kpItems=[]; kpGaps=[]; kpOld=[];`。
+- `baseX` 居中名单加 `keepedit`；`asmBuild` / `asmPaint` 分派各加一行 `keepedit`。
+- `asmClear` 两处克隆选择器串在 `.cl-line` 后加 `.kp-tok`；`freezeAsmFonts` 的 `SEL` 末尾加 `, .kp-tok, .kp-in`。
+
+**验证**（无头 Edge，1440×900，强制主题色 `#E63946`；预览脚本 `/tmp/keepedit/test1~3.py`（A–H 编辑场景）、`test_inkA.py`（回墨 A）、`test_echoA.py`/`test_echoA_edge.py`/`test_echoA_trans.py`/`test_kp_echoA.py`（回声 A 逐模板/边界/衔接），均未进工作区）
+- A 首词替换 `'Cause you make my earth quake` → `Oh, you make my earth quake`：保留 5 词 y（331.7/385.2/460.2/505.6/578.1）逐位不变；`Oh,` 从右滑入落 x=709、y=280.4；旧 `'Cause` t=15 退场；间隙非 mid（`ins:[0],del:[0]`）。
+- B 中间插入 `For real, for real this time` → `For real, for real, for real this time`：gap mid `ins:[3,4]`、`hIns=106.2`、`ts=16.68,te=16.84`；前缀 3 词不动、`real this time` 让位；终态 8 token y 连续 295.3→659.6。
+- C 中间替换 `I don't want no confrontation, no` → `I don't want no complication, no`：mid `ins:[4],del:[4]`、`hIns=165,hDel=175.1`；旧词原位淡出与新词同槽落位（443.7），末词 `no` 618.9→608.7；t=17.0 旧词 op 0.568、新词 x=834.1 在途；t=17.3 新词落位 709、旧词 0（无空窗）。
+- D 中间删除 `…side information` → `…information`：mid `ins:[],del:[4]`、`hDel=56.4`、`ts=15,te=15.22`；`information` 505.4→448.9 合拢，`side` 句首淡出。
+- E 回声+续演 `Don't leave, it's my fault (Girl)` → 同句回声（`asmEchoMode=true`、回声层 1 组、克隆 6 个 `.kp-tok`、位移 `(-25.3,18.7)`、op 0.25）→ `Don't leave, it's my fault`（保留 5 词 y 278.8/348.7/429.6/470.1/515.5 逐位不变，`(Girl)` 淡出）→ `…(One)` 再回声，`echoGroups` 仍 1。
+- F/G 进出甩镜：`asmShouldWhip()` 对 keepedit 返回 false；wedge→keepedit 进入 `asmWhipBetween=true`、消散层 3 节点（wedge 旧句）、主层 6 `.kp-tok`；续演 `… now`（尾插 `ins`、`mid:false`，wt 18.61 滑入）；退出 `prev:'keepedit', whip:true`、消散层克隆 7 个 `.kp-tok`、1100ms 后清空；`wasKeep` 新 run 哨兵 `prev:'__kpbreak', whip:true` 正常。纯前缀插入 `Oh,` 顶部 y=245.5、保留 5 词不动。
+- 中文插入 `夜风掠过霓虹街角` → `夜风轻掠过霓虹街角`：mid `ins:[2]`、`hIns=24.2`、终态 9 字 y 353.9→547.5 连续。
+- 回墨 A（`you` wt 15.5926，`make` wt 16.185、`ink1=16.635`）：t=15.55 保留词 `.kp-in` 底色 `color-mix(... 40%, transparent)`、`.kp-lit` 全部 `inset(0 0 100% 0)`；t=15.5926 `you` 起始；t=16.3 `you` 已清空 `clip=''`、`make` `clip='inset(0 0 74.49% 0)'`（k=0.256）；t=16.9/19.0 全部实墨；`.kp-in` 与 `.kp-lit` 的 rect 逐项差 0（dx/dy/dw/dh 全 0）；无 scale/无 textShadow；`inTf=''`。
+- 回声 A（keepedit 模板重复句，`For real, for real this time`×2）：`asmEchoFrozen=false`（走 keepedit 自己的回墨）、`echo=true`、6 词全部 `ret`；t=14.55 首词 clip 88.89%、t=15.05 首词清空、t=15.6 第三词未起、t=17.0 第四词清空、t=18.4 全清；旧回声组仍 1 组 op 0.25 位移 (-25.3,18.7)。
+- 回声 A（通用模板，冻结 + 墨线）：除 skip 名单外 16 个模板逐一「普通句 → 同句 echo」：`asmEchoFrozen=true`、`#asm` 成品不重建（子节点数不变）、`#asmEchoLayer` 1 组 `translate(0,0)` op 0.36、锚点数=可见 token 数（8）；`mask-image` 随播放位置推进（如 wedge 15.05→386.2px、16.60→454.4px；kwcard 381→454.7px；anim 98.6→238.4px）；`err=[]`。skip：cardlift/stretch/keepedit 仍走旧重播（frozen=false、回声组 (-25.3,18.7) op 0.25）。重复词句 `For real, for real this time` 锚点 6 个且按 y 单调；带括号句 `Don't leave, it's my fault (Girl)` 锚点 5 个（括号词归旁注不参与）；全同字句 `夜夜夜夜` 4 个。三连回声：第 2 次 echo 后组为 `[(0,0) 0.36, (-25.3,18.7) 0.10]`；换成不同句后 `frozen=false, mask=''`、回声组清空、正常重建。截图：`c3_kwcard_b.png`（夜风全墨、掠半墨、其下旧墨）等（`/tmp/keepedit/c3_*.png`，未进工作区）。
+- 选模板序列：`'Cause…→Oh…→quake→For real…`：idx1 `wedge`、idx2 `keepedit` 起、idx3 续、idx4 续（前段结束哨兵）、idx5–6 同句 echo、idx7 `Don't leave…→(One)` 相似度 0 退回 `wedge`、idx8–10 `wedge`。
+- 10 句链式压力测试（confrontation→complication→side information→information→info→huh→no information, huh→中文→啊→中文）：全部 keepedit（idx0 flow 除外），落位顺序单调、终态全可见；保留 token 相邻句坐标差 0~0.3px（0.1px 格舍入，亚像素微差，不影响视觉）。
+- 未入池未走甩镜；`err=[]`、pageerror 空；`node --check` 通过。
+
+**可调 / 已知与提示**
+- 目前**不进随机池、无调试锁**：只有相邻句相似度 ≥ `KP_SIM` 才会触发（绪会挑相邻句相近的歌试）。若临时想看效果，可在控制台改 `ASM_POOL` 或后续加 `ASM_DEV_LOCK`，但会破坏「到相似句才起」的语义，未做。
+- 可调：`KP_SIM`（0.6）、`KP_OPEN`（0.16）、`KP_SLIDE`（0.22）、`KP_CLOSE`（0.22）、`KP_INK_DIM`（0.40）、`KP_INK_MIN/MAX`、`KP_GAP`、`KP_SPACE`；回声 A：`ECHO_INK_OP`（0.36）、`ECHO_INK_EDGE`（1.5px）、`ECHO_FREEZE_SKIP`。
+- 已知：计数型 outro（`(One)/(Two, two)/(Three, three, three)`）并组后相似度 0，不进 keepedit（改走 echoLine/普通模板），这是「差异大不算近似」的预期；亚像素 0~0.3px 微移来自 0.1px 格舍入。回声 A：装饰层（kwback 大字等）随墨线按 y 一起显露，不做逐 token 精细同步；cardlift/stretch 双列为保持读序仍走旧重播；回声走 A 后保留模板结束态样式（含副歌 `.hot` 光晕），若仍嫌亮可后续单独调。
+
+**Win 端同步**
+- 纯前端（`src/verse.html` 内 CSS+JS）；Win 端跑 `verse-win/sync-assets.sh` 拷 `verse.html` 即可；无新增字体/资源、无 Swift 改动。
+
+---
+
+### 3. stairs 新模板：同源分身阶梯（action/stair-clone · 同句内连续重复整句 · 规则触发 · 不进随机池 · 已定稿）
+
+**方向**
+- 绪：「为了 蛋堡《I Want You》这种**同一句里把同一句歌词连说三遍**（`I want you I want you I want you` 在网易云是一行歌词）怎么办？」——句内重复本身就是这一句的钩子，不能当 9 个普通词排成一根长列。
+- 我先给两个方向：甲「折叠重墨」（只留一份、逐遍回墨）、乙「同源分身」（保留每一遍，但后两遍从第一遍原位复制出来）；并建议甲。
+- 绪定方向：「我想让这样的句子**横向阶梯式做同源分身**，和之前的 echoline 一样，只是这次**往右边做**」——选乙并指定做成 echoLine 的镜像：保留主列一份，第 2 遍起每遍从主列克隆一份淡影分身，向右下踏阶（echoLine 是向左下，这次 dx 取正）。
+- 迭代：绪看首版后指出「不是纯向右侧移动 然后也许向右移动时可以变成空心字体？」——方向改成**纯向右**（不再下沉，`dy=0`）；分身改为**空心描边**，并且滑出途中由实心渐变为空心（`e` 从 0→1 时填充 100%→0%、描边 0%→100%），落位后只有轮廓，不再用 25%/10% 的淡影实心字（改为 62%/36%，描边需要更高不透明度才读得清）。
+- 绪验收：「我觉得做的很棒」→ 定稿；状态为规则触发、不进随机池。
+
+**行为**
+- **触发（规则，不抽签）**：`render()` 的 assemble 分支、`echoLine` / `idx===0` 之后、`keepedit` 之前加一条：`curText && srParse(curText)` → `setAsmTemplate('stairs')`（`sameRun`/`lastAsmTemplate` 照常记账）。`echoLine`（整句相同）仍先命中，走回声（`ECHO_FREEZE_SKIP` 已加 `'stairs'`，回声句自身重播 stairs，不走冻结墨线）。`stairs` 不进 `ASM_POOL`、不进 `asmShouldWhip()`：run 内同模板重建不甩镜，进出靠跨模板既有甩镜（`.kp-tok` 已在克隆选择器里，主列与分身都随旧句进消散层）。
+- **识别**（`srParse(text)`）：`kpTokList(text)` 的内容单元（中文一字 / 英文整词，标点附在相邻词上）；若整句能按某个 `m` 恰好切成 `k=n/m≥2` 段且各段相同（比较键 = 小写 + 去尾随标点 `kpNorm` 后再剥 `，。、！？；：…,.!?;:'"“”‘’()（）【】[]《》~～-`），即判定重复。取**最小** `m`（最多遍）；`m===1`（单字/单词单元）要求 `k≥3`，避开「谢谢」「byebye」「No no」这类普通叠词；`For real, for real this time` 不是整句重复（尾巴不同），仍归 keepedit；带括号的重复句同样可识别（括号内容按 `metaIdx` 走 `kp-meta`）。返回 `{m,k}` 或 `null`。
+- **版面**（`asmBuildStairs(baseX, base, metaIdx)`，`baseX=VW/2` 名单已加 `stairs`）：主列只建单元 U 的 `m` 个 token（`.kp-tok` + 内 `.kp-in` + 叠 `.kp-lit` 实墨层；`.kp-in` 底色行内写旧墨 `color-mix(… KP_INK_DIM=40%, transparent)`）；竖向排布与 keepedit 同：`KP_GAP=0.06×fs`、原文词间空格折算 `KP_SPACE=0.34×fs`（存 `gb`）；整列水平 `baseX` 居中、垂直居中（`topY=clamp((VH−blockH)/2)`，0.1px 格）；**主列留在标准列位不动**，分身纯向右踏（`dy=0`）。
+- **分身**（`k−1` 组）：第 `j` 遍（`j=1..k−1`）一组克隆，克隆主列单元（不带 `.kp-lit`），初始停主列位、`opacity 0`；阶位偏移只有水平方向 `dx = j·SR_STEP_X·fs`（`SR_STEP_X=1.15`，同 `ECHO_DX`）、`dy=0`；元素带 `.kp-tok.kp-ghost`（`z-index:5`，在主列之下；`.kp-in` 常驻 `-webkit-text-stroke-width:1px`）；目标不透明度 `SR_OP=0.62`（近阶）/ `SR_OP_OLD=0.36`（更远阶），这是空心描边的整组不透明度，不再是淡影实心字；每个分身 token 的 `transform` 自带整组偏移（不靠父层 transform），甩镜克隆单节点不丢位置。
+- **绘制**（`asmPaintStairs(p)`，纯 `p` 函数，暂停冻住、回拖可逆）：
+  - 当前遍 `aj` = 最后一个 `srRepTimes[j] ≤ p` 的 `j`（`srRepTimes[j]` = 单元首词在第 `j` 遍的开口时刻 `starts[首词]`）；
+  - 第 1 遍（`aj===0`）：主列 token 各自按 `starts[该词]` 从屏幕右侧滑入（`KP_SLIDE=0.22s` easeOutCubic、前 0.35 线性淡入；未到 `op0` 在右外 `VW−x+40`），实墨（`.kp-lit` 不裁）；
+  - 第 2 遍起（`aj≥1`）：主列整列退成旧墨，词 `i` 从 `starts[aj][i]` 起把 `.kp-lit` 实墨自上而下扫回（`k=clamp((p−s)/dur)`，`dur=clamp(同遍下一词开口 − s, KP_INK_MIN=0.14, KP_INK_MAX=0.45)`；同遍末词铺到下一遍首词，末遍末词封顶 `t1`；`clip-path: inset(0 0 (1−k)·100% 0)`）——每唱一遍都重新“描”一遍；
+  - 分身：第 `j` 遍开口起 `q=clamp((p−t_j)/SR_SLIDE=0.32)`，`e=1−(1−q)³`，整组从主列位纯向右滑到阶位（`ox=dx·e, oy=0`，`opacity = op_j·e` 淡入），同时**实心→空心**：每帧对每个分身 token 写 `color = color-mix(… (1−e)·100%, transparent)`（填充淡出）与 `-webkit-text-stroke-color = color-mix(… e·100%, transparent)`（描边显出），变化才写（`_gh` 缓存 `fp|sp`）；落位后填充 0、描边 100%，保持空心轮廓；
+  - 尾奏淡出复用 `outroTitleTick` / `outroTitleEligible` / `OUTRO_*`（同 keepedit）；
+  - 清理：`asmWipe` 复位 `srItems/srGhosts/srRepTimes`，build 开头也重置。
+- **不进池、无调试锁**；只有整句为 `U^k` 的行会用到它，其余模板零影响（`keepedit` 行为未改）。
+- **状态**：已定稿（2027-01-01，随 v1.1.24 发布）。
+
+**接入点**
+- CSS：`.kp-lit` 规则之后加 `.kp-tok.kp-ghost{z-index:5;}` 与 `.kp-tok.kp-ghost .kp-in{-webkit-text-stroke-width:1px;-webkit-text-stroke-color:transparent;}`（复用 keepedit 的 `.kp-tok/.kp-in/.kp-lit/.kp-wd/.kp-meta` 全部样式，不新增字体）。
+- JS：`const SR_SLIDE=0.32; SR_STEP_X=1.15; SR_OP=0.62; SR_OP_OLD=0.36;` + `let srItems=[], srGhosts=[], srRepTimes=[], srUnitN=0, srReps=1;` + `srParse()` / `asmBuildStairs()` / `asmPaintStairs()`，整块插在 `asmPaintKeepedit` 之后、`// —— hollowline` 之前。
+- `ECHO_FREEZE_SKIP` 加 `'stairs'`（`['keepedit','stairs','cardlift','stretch','kwwall','flingcard']`）；`asmWipe` 追加 `srItems=[]; srGhosts=[]; srRepTimes=[];`；`baseX` 居中名单加 `stairs`；`asmBuild` / `asmPaint` 分派各加 `stairs` 一行；`render()` 在 `idx===0` 与 keepedit 续演之间加 `else if(curText && srParse(curText))` 分支。
+
+**验证**（无头 Edge 1440×900，主色 `#E63946`；脚本 `/tmp/keepedit/test_stairs.py`、`test_stairs2.py`、`shot_stairs.py`、`test_stairs_hollow.py`，未进工作区）
+- 蛋堡式 `I want you I want you I want you`（wt：I/want/you 三遍 = 10/10.5/11、12/12.5/13、14/14.5/15）：`srParse` → `{m:3,k:3}`，`asmTemplate='stairs'`；DOM 9 个 `.kp-tok`（主列 3 + 分身 6），主列坐标 (709, 384.8 / 401.4 / 470.5)，垂直居中、水平居中。
+- 时序（纯右 + 空心版）：分身阶位 `dx=25.3`（j=1）/`50.6`（j=2），`dy=0`；落位坐标主列 (709, 384.8/401.4/470.5)、分身 1 `(734.3, 384.8/401.4/470.5)` op 0.62、分身 2 `(759.6, 384.8/401.4/470.5)` op 0.36（同一 y，纯右）。滑出途中实心→空心渐变：t=12.03 g1 `op 0.159`、fill 74% / stroke 26%；t=12.10 g1 `op 0.419`、fill 32% / stroke 68%；t=12.20 g1 `op 0.587`、fill 5% / stroke 95%；t=12.40 落位 fill 0% / stroke 100%；t=14.15 g2 `op 0.306`、fill 15% / stroke 85%；t=15.6 两阶均 fill 0% / stroke 100%，`sw=1px`；主列回墨仍逐遍重演（12.4 `I` 已回满旧墨；13.4/15.6 全实墨）；`err=[]`。
+- 触发边界：`I want you`×3、×2 → stairs；`我爱你我爱你我爱你` → stairs；`夜夜夜夜` → stairs（m=1,k=4）；`No no no` / `ha ha ha` → stairs；`I want you, I want you, I want you.`（尾标点不同）→ stairs；`谢谢`、`No no`、`byebye`、`For real, for real this time`、普通句 → 不进 stairs（走既有模板）。
+- 进出甩镜：wedge→stairs：`asmWhipBetween` 走甩镜，消散层 3 个 wedge 旧节点，主层 9 个 `.kp-tok`，900ms 后消散清空；连续两句 stairs（`I want you`×3 → 我爱你×3）：`prev:'stairs'`、`dissolve 0`（run 内不甩镜）；退出到别句：消散层克隆 9 个 `.kp-tok`（主列 + 分身），900ms 后清空。
+- 回声：stairs 句后接整句相同 → `echoLine` 命中、模板保持 stairs、`asmEchoFrozen=false`（在 skip 名单，自身重播）、回声组 1 个 `(-25.3,18.7) op 0.25`、主层仍 9 token（3 主 + 6 分身）；换不同句后清干净；`err=[]`。
+- 视觉截图：`/tmp/keepedit/h_*.png`、`h_cn_end.png`（主列实色，两阶分身纯右排列的空心描边；中文 `我爱你`×3 同样成立）。
+
+**可调 / 已知**
+- 可调：`SR_SLIDE`（0.32）、`SR_STEP_X`（1.15em，纯水平）；回墨用 keepedit 的 `KP_INK_DIM`/`KP_INK_MIN`/`KP_INK_MAX`/`KP_SLIDE`；分身空心不透明度 `SR_OP`（0.62）/`SR_OP_OLD`（0.36）；描边宽度在 CSS `.kp-tok.kp-ghost .kp-in`（1px）。
+- 已知：只认**整句**由同一单元连续重复而成的行（`U^k`）；带尾巴的（`For real, for real this time`）不归本模板；`m=1` 需 `k≥3`，`AA` 型叠词不触发；重复遍数多（k≥4）时每阶仍按固定 1.15em 水平累加、未自动缩放（会越排越靠右/可能出屏）；空心背景在主列同 y 上只有轮廓，主列实墨压在其上；识别按小写+去尾标点比较，显示以首遍原文为准。
+
+**Win 端同步**
+- 纯前端（`src/verse.html` 内 CSS+JS）；Win 端跑 `verse-win/sync-assets.sh` 拷 `verse.html` 即可；无新增字体/资源、无 Swift 改动。
+
+---
+
+### Win 端同步清单（给 LyricPress-Win 会话看）
+
+1. 本段全部是纯前端改动（`src/verse.html`），无 macOS 专属 Swift / 菜单 / 权限改动；Win 端跑 `verse-win/sync-assets.sh` 把新 HTML 拷进 `assets/verse.html` 即可。
+2. Win 的 `assets/verse.html` 目前停在 2026-12-29 01:36，缺上一版的 stretch / wedge / 定格回声，也缺本段 3 项（cardlift、keepedit + 回声旧墨回墨、stairs 同源分身），需重新同步。
+3. 本段要点：cardlift 入副歌池 15 项（左 2/3 右 1/3 双排、回洗彩蛋 18%）；keepedit 与 stairs 规则触发、不进池；回声统一旧墨回墨（`ECHO_FREEZE_SKIP` 跳过 `keepedit/stairs/cardlift/stretch/kwwall/flingcard`）；样式 `.cl-*` / `.kp-*` 均不以 `#asm` 限定（甩镜/回声/彩蛋克隆后继续生效）；`color-mix()` 与 `-webkit-text-stroke-color` 需较新的 WebView2（Win 端现有 Chromium 内核支持）。
+4. 发版时把本段内容压缩成 Release notes，并同步 README 版本号/日期。
 
 ---
 

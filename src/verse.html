@@ -1973,6 +1973,72 @@ body[data-flc-zoom="1"][data-asm-template="flingcard"] #asm .flowline{opacity:0 
 .flc-gcopy{position:absolute;inset:0;display:block;pointer-events:none;background:currentColor;z-index:1;
   -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:100% 100%;mask-size:100% 100%;}
 
+/* ==========================================================================
+   聚集·动作模板「卡片抬字」（内部标识 cardlift · action/card-lift）
+   —— 像 kwcard 的关键词卡片，但每个「字」都有一张自己的卡片（中文一字一张、英文整词一张）。
+      双排：整句按非空格 token 数拆成左右两列（左 2/3、右 1/3），各用一个 .cl-line 竖排流式容器，
+      两列顶端对齐、列间只留卡片外沿缝隙 CL_GAP（紧贴），整块水平/垂直居中；
+      每个非空格 token = .cl-ch（字格，position:relative），分三层：
+        · .cl-glyph 最终字形（主题色 a）：默认隐藏（opacity 0），卡片滑进小窗到位那一帧起显形；
+          显形后被卡片盖住（底字与卡片同色，天然隐形，无闪色）；
+        · .cl-mask 字格小窗（四边留边，overflow:hidden）；
+        · .cl-card 与窗同大的主题色卡片（背景 a，padding = 小窗留边，内容盒正好盖住字格），
+          卡片里 .cl-ink 是反色墨字（与 .cl-glyph 同字体/字号/排版，墨色按 a 亮度二选一）。
+      节奏（纯按播放位置 p 算，暂停冻住、回拖复原）：
+        · 唱到前：卡片整体裁掉（clip-path 从右侧收尽），整格不可见；
+        · 唱到：卡片从左扫入（clip-path 右边界往右退，CL_RISE，cubic easeOut），把字送出来；
+        · 落位：停 CL_HOLD 一拍，卡片满窗、反色墨字正对字格；
+        · 离场：卡片向右扫出（clip-path 左边界往右收，CL_EXIT，easeInQuad），底下同色的
+          主题色字从左往右露出；没有重影、没有变色与跳帧；扫尽后只剩主题色字。
+      类名全局作用域（不以 #asm 限定）：甩镜/回声/彩蛋克隆到其他层时同套样式继续生效。
+   ========================================================================== */
+.cl-line{position:absolute;left:0;top:0;
+  writing-mode:vertical-rl;text-orientation:mixed;
+  font-family:"PingFang SC","Helvetica Neue","Hiragino Sans GB","STHeiti",sans-serif;
+  font-size:var(--fs,22px);letter-spacing:.08em;line-height:1.15;
+  white-space:nowrap;text-shadow:none;pointer-events:none;z-index:10;}
+.cl-line .cl-ch{position:relative;display:inline-block;letter-spacing:inherit;}
+.cl-line .cl-ch.cl-wd{font-family:"Futura","Avenir Next","Gill Sans","Helvetica Neue",sans-serif;
+  font-weight:700;letter-spacing:0;}
+.cl-line .cl-ch.cl-sp{letter-spacing:0;color:transparent;}
+.cl-line .cl-glyph{display:inline-block;}
+.cl-line .cl-mask{position:absolute;left:-0.18em;right:-0.18em;top:-0.08em;bottom:-0.08em;
+  overflow:hidden;pointer-events:none;}
+.cl-line .cl-card{position:absolute;left:0;top:0;width:100%;height:100%;
+  box-sizing:border-box;padding:0.08em 0.18em;
+  pointer-events:none;will-change:clip-path;}
+.cl-line .cl-ink{display:block;}
+
+/* ==========================================================================
+   聚集·动作模板「保留编辑」（内部标识 keepedit · 不进随机池）
+   近似相邻句群专用：上一句成品停在屏上，本句只对与上一句的差异做原地编辑：
+     · 保留词：位置、字号、落点完全不动；新句起唱时先退成「旧墨」淡墨，唱到时沿阅读方向自上而下
+       扫回实墨（.kp-lit 实墨层按 clip-path 裁出），不加光、不放大
+     · 新增词：按自身 wt 从屏幕右侧滑入列位；中间插入时前面的共享后缀提前让位（打开）
+     · 替换词：旧词在对应时间窗淡出退场，新词从右滑入补位（同槽）
+     · 删除词：旧词退场，后缀合拢
+   元素只用全局类（不以 #asm 限定），甩镜/回声/彩蛋克隆后样式继续生效。
+   ========================================================================== */
+.kp-tok,.kp-old{position:absolute;left:0;top:0;white-space:nowrap;
+  writing-mode:vertical-rl;text-orientation:mixed;
+  font-family:"PingFang SC","Helvetica Neue","Hiragino Sans GB","STHeiti",sans-serif;
+  font-size:var(--fs,22px);font-weight:600;letter-spacing:.04em;line-height:1.0;
+  color:var(--awc1,var(--c1,#fff));text-shadow:var(--sh,none);
+  pointer-events:none;will-change:transform,opacity;}
+.kp-tok{z-index:10;}
+.kp-old{z-index:9;}
+.kp-tok.kp-wd,.kp-old.kp-wd{font-family:"Futura","Avenir Next","Gill Sans","Helvetica Neue",sans-serif;
+  font-weight:700;letter-spacing:0;}
+.kp-tok.kp-meta,.kp-old.kp-meta{font-size:calc(var(--fs,22px)*.72);letter-spacing:0;}
+.kp-tok.kp-meta .kp-in,.kp-old.kp-meta .kp-in{opacity:.55;}
+.kp-tok .kp-in,.kp-old .kp-in{display:inline-block;position:relative;transform-origin:50% 50%;will-change:transform;}
+/* 保留词重唱＝「旧墨→实墨」：.kp-in 底层着旧墨淡色（行内 color 写入），叠一层同字实墨 .kp-lit，
+   paint 按回墨进度用 clip-path 自上而下裁出（不改版面、不加光）。 */
+.kp-lit{position:absolute;left:0;top:0;white-space:nowrap;color:var(--awc1,var(--c1,#fff));pointer-events:none;}
+/* stairs（同源分身）：分身 = 主列的克隆，纯向右踏出一阶；分身只有轮廓不走字（空心描边），
+   压在主列之下；滑出途中由实心渐变为空心。 */
+.kp-tok.kp-ghost{z-index:5;}
+.kp-tok.kp-ghost .kp-in{-webkit-text-stroke-width:1px;-webkit-text-stroke-color:transparent;}
 
 /* ==========================================================================
    六 点阵屏（dot）
@@ -3858,6 +3924,7 @@ function updateRest(p){
 let slideTimer=0, pending=null, lastIdx=-100;
 let lastState=null;
 let lastCurText='';      // 上一句歌词原文（聚集排版判「相邻重复」用）
+let asmPrevText='';      // 上一句实际显示的歌词原文（keepedit 判近似句 run / 对齐用）
 let echoLine=false;      // 当前句是否与上一句原文完全相同（另一句 idx）→ 走「定格回声·同模板重播」
 const SLIDE=380;
 
@@ -4274,6 +4341,13 @@ const ECHO_DX=1.15;      // 回声相对主列左移（em）
 const ECHO_DY=0.85;      // 回声相对主列下移（em）
 const ECHO_SLIDE=0.32;   // 主列位 → 回声位 的滑出时长（秒）
 const ECHO_MAX=2;        // 最多保留的回声层数（最新 + 旧一级）
+const ECHO_INK_OP=0.36;  // 回声「旧墨回墨」（A）：底层旧墨克隆的不透明度
+const ECHO_INK_EDGE=1.5; // 回墨前沿柔化（px）
+let asmEchoFrozen=false; // 本句回声走旧墨回墨：冻结上一句成品不重建
+let asmEchoInk=null;     // {anchors:[{t,top,bot}], _g} 回墨锚点（视口坐标）
+// 不走旧墨回墨、仍按旧「同模板原地重播」的模板：keepedit 自带旧墨回墨；cardlift/stretch
+// 双列排版竖向扫墨不贴读序；kwwall/flingcard 走各自专有回声
+const ECHO_FREEZE_SKIP=['keepedit','stairs','cardlift','stretch','kwwall','flingcard'];
 const eggGapX=0.35;     // 彩蛋留屏「统一位移长度」（占短边比例，横/纵/对角各方向等长）
 const eggP=0.30;        // 彩蛋甩镜触发概率（30%）
 const eggRecolorP=0.40; // 彩蛋留屏旧句「改染第二色」概率（40%，仅在彩蛋命中后单独抽）
@@ -4316,10 +4390,10 @@ let asmTemplate='base';
 // 各段落可用的模板池；段落名取自 s.section（intro/verse/chorus/outro），
 // 未列出的段落一律回退到「通用池」（只有 base）。
 // 主歌/副歌不随机 base；base 只保留在 any 通用兜底池。
-// anim/glitch/kwglow 只在副歌；flingcard、filmgate、stretch 主歌副歌都入池；squashpop、wedge 只在副歌。
+// anim/glitch/kwglow 只在副歌；flingcard、filmgate、stretch 主歌副歌都入池；squashpop、wedge、cardlift 只在副歌。
 const ASM_POOL={
   verse:['hollowline','kwback','kwcard','flingcard','offsetghost','odometer','halftone','filmgate','stretch'],
-  chorus:['kwback','anim','glitch','kwcard','kwglow','hollowline','flingcard','duotone','halftone','flipdown','filmgate','squashpop','stretch','wedge'],
+  chorus:['kwback','anim','glitch','kwcard','kwglow','hollowline','flingcard','duotone','halftone','flipdown','filmgate','squashpop','stretch','wedge','cardlift'],
   intro:['flow'],
   outro:['flow'],
   any:  ['base','kwback','kwcard','hollow']
@@ -4354,7 +4428,7 @@ function freezeAsmFonts(){
   // 关键词大字背景 .kwback、卡片流式词等。特效字的字体都挂在 body[data-asm-template]
   // 选择器上，切句换 body 后就会失效；这里在切 body 前把每个元素的真实 computed 字体/
   // 颜色/阴影/字号内联固化，clone 进消散层（cloneNode 深拷贝会带内联样式）就不塌字体。
-  const SEL='.aw, .ain, .note, .kw, .kw-wd, .kwback, .hl, .hl-fill, .kwcard-line, .kwcard-card, .kwcard-fill, .flowline, .fl';
+  const SEL='.aw, .ain, .note, .kw, .kw-wd, .kwback, .hl, .hl-fill, .kwcard-line, .kwcard-card, .kwcard-fill, .flowline, .fl, .kp-tok, .kp-in';
   asmRoot.querySelectorAll(SEL).forEach(el=>{
     const cs=getComputedStyle(el);
     // font-family 若是浏览器默认值（元素本身没设字体），固化了也无害；
@@ -4427,7 +4501,7 @@ function pickAsmTemplate(section){
 //   这两个没有专属消散的模板（否则它们同模板换句会硬切闪空）。其余模板（hollow/anim/
 //   glitch/kwback）有各自的特色消散，同模板换句时保留，不甩镜。
 function asmShouldWhip(){
-  return asmTemplate==='kwglow' || asmWhipBetween || asmTemplate==='base' || asmTemplate==='kwcard' || asmTemplate==='hollowline' || asmTemplate==='flow' || asmTemplate==='duotone' || asmTemplate==='offsetghost' || asmTemplate==='odometer' || asmTemplate==='halftone' || asmTemplate==='flipup' || asmTemplate==='flipdown' || asmTemplate==='filmgate' || asmTemplate==='squashpop' || asmTemplate==='stretch' || asmTemplate==='wedge';
+  return asmTemplate==='kwglow' || asmWhipBetween || asmTemplate==='base' || asmTemplate==='kwcard' || asmTemplate==='hollowline' || asmTemplate==='flow' || asmTemplate==='duotone' || asmTemplate==='offsetghost' || asmTemplate==='odometer' || asmTemplate==='halftone' || asmTemplate==='flipup' || asmTemplate==='flipdown' || asmTemplate==='filmgate' || asmTemplate==='squashpop' || asmTemplate==='stretch' || asmTemplate==='wedge' || asmTemplate==='cardlift';
 }
 
 function asmRnd(seed){
@@ -4465,18 +4539,132 @@ function asmEchoClear(instant){
     else asmEchoLayer.querySelectorAll('.asm-echo-grp').forEach(el=>{ if(asmEchoGroups.indexOf(el)<0) el.remove(); });
   }, 260);
 }
+/* —— 回声·旧墨回墨（A）：重复句不再重播模板 ——
+   上一句成品原样冻在 #asm 里当实墨层，底层垫一份淡墨克隆（asmEchoPush(true)）；
+   按本句 token 开口时刻自上而下推一条墨线，用 mask 把实墨层裁出来（= 进度），不加光、不闪。
+   模板无关：靠叶文本节点按文字/位置匹配回 token；同一 token 的多层（base/hot、模具层等）按重叠归并。 */
+function asmEchoInkCapture(){
+  try{
+    const meta=new Set();
+    let depth=0;
+    for(let j=0;j<charsArr.length;j++){
+      const ch=charsArr[j];
+      if(ch==='（'||ch==='('){ meta.add(j); depth++; continue; }
+      if(ch==='）'||ch===')'){ meta.add(j); if(depth>0) depth--; continue; }
+      if(depth>0) meta.add(j);
+    }
+    const vt=[];
+    for(const tk of toks){
+      if(tk.k==='sp' || meta.has(tk.a)) continue;
+      vt.push({s:tk.s, t:(starts[tk.a]!==undefined)?starts[tk.a]:t0});
+    }
+    if(!vt.length) return {anchors:[]};
+    const norm=x=>String(x).toLowerCase();
+    const ownText=e=>{
+      let x='';
+      for(const nd of e.childNodes){ if(nd.nodeType===3) x+=nd.textContent; }
+      return x.replace(/\s+/g,' ').trim();
+    };
+    const leaves=[];
+    asmRoot.querySelectorAll('*').forEach(e=>{
+      if(e.closest && e.closest('.note')) return;
+      if(e.classList && e.classList.contains('gdup')) return;
+      const txt=ownText(e);
+      if(!txt) return;
+      const r=e.getBoundingClientRect();
+      if(r.width<1 || r.height<1) return;
+      leaves.push({txt:norm(txt), r});
+    });
+    if(!leaves.length) return {anchors:[]};
+    const rects=vt.map(()=>[]);
+    const nearTok=(r,list)=>{
+      for(const q of list){
+        const ix=Math.min(r.right,q.right)-Math.max(r.left,q.left);
+        const iy=Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top);
+        if(ix>Math.min(r.width,q.width)*0.4 && iy>Math.min(r.height,q.height)*0.4) return true;
+      }
+      return false;
+    };
+    let ptr=0;
+    for(const lf of leaves){
+      let k=-1;
+      for(let j=ptr;j<vt.length;j++){
+        if(norm(vt[j].s)!==lf.txt) continue;
+        if(j===ptr && rects[j].length && !nearTok(lf.r, rects[j])) continue;  // 后一次出现的同名 token
+        k=j; break;
+      }
+      if(k<0){
+        // 乱序/分层（stretch 句首长体列在 DOM 末尾、wedge 模具层整层重来）：找还没占位的同名 token
+        for(let j=0;j<vt.length;j++){ if(!rects[j].length && norm(vt[j].s)===lf.txt){ k=j; break; } }
+      }
+      if(k<0){
+        // 再兜底：同名 token 里挑纵向最近的已占位位置
+        let best=1e9;
+        for(let j=0;j<vt.length;j++){
+          if(norm(vt[j].s)!==lf.txt || !rects[j].length) continue;
+          const d=Math.abs(rects[j][0].top-lf.r.top);
+          if(d<best){ best=d; k=j; }
+        }
+      }
+      if(k<0) continue;
+      rects[k].push(lf.r);
+      ptr=Math.max(ptr,k);
+    }
+    const anchors=[];
+    for(let i=0;i<vt.length;i++){
+      if(!rects[i].length) continue;
+      let top=1e9, bot=-1e9;
+      for(const r of rects[i]){ if(r.top<top) top=r.top; if(r.bottom>bot) bot=r.bottom; }
+      anchors.push({t:vt[i].t, top, bot});
+    }
+    anchors.sort((a,b)=>a.t-b.t || a.top-b.top);
+    return {anchors};
+  }catch(e){ return {anchors:[]}; }
+}
+function asmPaintEchoInk(p){
+  if(!asmRoot) return;
+  const A=asmEchoInk;
+  if(!A || !A.anchors || !A.anchors.length){
+    asmRoot.style.webkitMaskImage=''; asmRoot.style.maskImage=''; return;
+  }
+  const an=A.anchors, n=an.length, last=an[n-1];
+  const dLast=Math.max(0.12, Math.min(0.55, (typeof t1==='number' && t1>last.t)?t1-last.t:0.35));
+  let front;
+  if(p<=an[0].t) front=an[0].top-1.5;
+  else if(p>=last.t+dLast) front=last.bot+2;
+  else{
+    front=null;
+    for(let i=0;i<n-1;i++){
+      if(p<an[i+1].t){
+        const u=(p-an[i].t)/Math.max(0.001, an[i+1].t-an[i].t);
+        front=an[i].top+(an[i+1].top-an[i].top)*u;
+        break;
+      }
+    }
+    if(front===null){
+      const u=Math.min(1, Math.max(0, (p-last.t)/dLast));
+      front=last.top+(last.bot-last.top)*u;
+    }
+  }
+  const g='linear-gradient(to bottom, rgba(0,0,0,1) '+front.toFixed(1)+'px, rgba(0,0,0,0) '+(front+ECHO_INK_EDGE).toFixed(1)+'px)';
+  if(A._g!==g){
+    A._g=g;
+    asmRoot.style.webkitMaskImage=g; asmRoot.style.maskImage=g;
+  }
+}
 /* 回声层：把当前句（重复句出现前正在屏上的上一句）定格克隆进回声层，滑向左侧淡影位。
    复用甩镜的克隆选择器与固化逻辑（字体已由 freezeAsmFonts 内联固化在旧句上）。 */
-function asmEchoPush(){
+function asmEchoPush(ghost){
   if(!asmEchoLayer || !asmRoot) return;
   if(asmEchoClearTimer){ clearTimeout(asmEchoClearTimer); asmEchoClearTimer=0; }
   Array.from(asmEchoLayer.children).forEach(el=>{ if(asmEchoGroups.indexOf(el)<0) el.remove(); });
   const fs=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs'))||22;
   const dx=-fs*ECHO_DX, dy=fs*ECHO_DY;
-  // 旧回声降级：再往左下一格、淡到 10%
+  // 旧回声降级：淡到 10%。旧墨回墨（ghost）时上一级只左沉一格；普通回声照旧左沉两格
   asmEchoGroups.forEach(g=>{
     g.style.transition='transform .30s cubic-bezier(.25,.6,.3,1), opacity .30s ease';
-    g.style.transform='translate('+(dx*2).toFixed(1)+'px,'+(dy*2).toFixed(1)+'px)';
+    g.style.transform=ghost?('translate('+dx.toFixed(1)+'px,'+dy.toFixed(1)+'px)')
+                            :('translate('+(dx*2).toFixed(1)+'px,'+(dy*2).toFixed(1)+'px)');
     g.style.opacity=String(ECHO_OP_OLD);
   });
   while(asmEchoGroups.length>=ECHO_MAX){ const old=asmEchoGroups.pop(); if(old&&old.parentNode) old.remove(); }
@@ -4485,7 +4673,7 @@ function asmEchoPush(){
   grp.style.transition='none';
   grp.style.transform='translate(0px,0px)';
   grp.style.opacity='1';
-  asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line, .sp-line, .st-line, .st-lead, .st-bgnote, .wd-line, .wd-saw').forEach(el=>{
+  asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .cl-line, .kp-tok, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line, .sp-line, .st-line, .st-lead, .st-bgnote, .wd-line, .wd-saw').forEach(el=>{
     if(el.classList && el.classList.contains('gdup')) return;   // glitch 唱到瞬间的临时分身不进回声
     const g=el.cloneNode(true);
     if(el.classList && el.classList.contains('fg-line')){
@@ -4495,7 +4683,7 @@ function asmEchoPush(){
     g.style.transform=el.style.transform;
     g.style.opacity=el.style.opacity||'1';
     // 流式竖排容器/括号旁注/关键词大字脱离 #asm 后要内联固化 writing-mode，否则塌成横排
-    if(g.classList && (g.classList.contains('kwback') || g.classList.contains('fg-line') || g.classList.contains('kwcard-line') || g.classList.contains('hollowline-line') || g.classList.contains('flowline') || g.classList.contains('duo-line') || g.classList.contains('og-line') || g.classList.contains('od-line') || g.classList.contains('ht-line') || g.classList.contains('fu-line') || g.classList.contains('fd-line') || g.classList.contains('sp-line') || g.classList.contains('st-line') || g.classList.contains('st-lead') || g.classList.contains('st-bgnote') || g.classList.contains('wd-line') || g.classList.contains('note'))){
+    if(g.classList && (g.classList.contains('kwback') || g.classList.contains('fg-line') || g.classList.contains('kwcard-line') || g.classList.contains('cl-line') || g.classList.contains('hollowline-line') || g.classList.contains('flowline') || g.classList.contains('duo-line') || g.classList.contains('og-line') || g.classList.contains('od-line') || g.classList.contains('ht-line') || g.classList.contains('fu-line') || g.classList.contains('fd-line') || g.classList.contains('sp-line') || g.classList.contains('st-line') || g.classList.contains('st-lead') || g.classList.contains('st-bgnote') || g.classList.contains('wd-line') || g.classList.contains('note'))){
       const wm=getComputedStyle(el).writingMode;
       const to=getComputedStyle(el).textOrientation;
       if(wm) g.style.writingMode=wm;
@@ -4510,6 +4698,13 @@ function asmEchoPush(){
   asmEchoLayer.appendChild(grp);
   asmEchoGroups.unshift(grp);
   void grp.offsetWidth;
+  if(ghost){
+    // 旧墨底：留在主列原位（不左沉）、压成淡墨，由上层实墨层的墨线裁切露出
+    grp.style.transition='none';
+    grp.style.transform='translate(0px,0px)';
+    grp.style.opacity=String(ECHO_INK_OP);
+    return;
+  }
   requestAnimationFrame(()=>{
     if(grp.parentNode!==asmEchoLayer) return;
     grp.style.transition='transform '+ECHO_SLIDE+'s cubic-bezier(.25,.6,.3,1), opacity '+ECHO_SLIDE+'s ease-out';
@@ -4518,6 +4713,8 @@ function asmEchoPush(){
   });
 }
 function asmClear(){
+  asmEchoFrozen=false; asmEchoInk=null;      // 回声·旧墨回墨状态每次换句复位
+  if(asmRoot){ asmRoot.style.webkitMaskImage=''; asmRoot.style.maskImage=''; }
   preludeClear();          // flow：换句/切排版时把曲目侧标前奏层收干净（需要时由 asmBuildFlow 重建）
   asmClearTrail();         // filmgate 彩蛋拖尾残影：换句先清场，避免上一句的残影叠到本句
   fgLeak=null;             // filmgate 漏光扫条随旧句移除（新句仍是 filmgate 时在 build 里重建重抽）
@@ -4720,7 +4917,7 @@ function asmClear(){
         // 与 clone 同一批元素的 union rect（此刻旧句还在原位未清）。
         const L=base*eggGapX;
         let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;
-        asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line, .sp-line, .st-line, .st-lead, .st-bgnote, .wd-line').forEach(el=>{
+        asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .cl-line, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line, .sp-line, .st-line, .st-lead, .st-bgnote, .wd-line').forEach(el=>{
           const r=el.getBoundingClientRect();
           if(r.width<2||r.height<2) return;
           if(r.left<bx0) bx0=r.left; if(r.top<by0) by0=r.top;
@@ -4762,7 +4959,7 @@ function asmClear(){
     // kwcard 用 .kwcard-line 流式竖排容器，整句作为一个整体 clone（词坐标由浏览器排版，
     // 不能拆成 .kw 单词），甩镜时给容器平推即可。
     asmWhipPrev=[];
-    asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line, .sp-line, .st-line, .st-lead, .st-bgnote, .wd-line, .wd-saw').forEach(el=>{
+    asmRoot.querySelectorAll('.aw, .note, .kwback, .kwcard-line, .kwcard-card, .cl-line, .kp-tok, .hollowline-line, .flowline, .duo-line, .og-line, .od-line, .ht-line, .fu-line, .fd-line, .fg-line, .sp-line, .st-line, .st-lead, .st-bgnote, .wd-line, .wd-saw').forEach(el=>{
       const g=el.cloneNode(true);
       if(el.classList && el.classList.contains('fg-line')){
         // 漏光扫条是句内 overlay，不带进消散层/彩蛋层（否则定格成一条挂着的亮带）
@@ -4775,7 +4972,7 @@ function asmClear(){
       // 塌回横向，残留英文词会横过来。kwback 的关键词大字同理（且还会进彩蛋留屏层 #asmEggLayer），
       // 这里内联固化竖排，残留句保持原侧躺姿态不塌。
       // .note 的 writing-mode 因模板而异（kwglow 是横排暗管、其余竖排），不能写死，取 computed。
-      if(g.classList && (g.classList.contains('kwback') || g.classList.contains('fg-line') || g.classList.contains('kwcard-line') || g.classList.contains('hollowline-line') || g.classList.contains('flowline') || g.classList.contains('duo-line') || g.classList.contains('og-line') || g.classList.contains('od-line') || g.classList.contains('ht-line') || g.classList.contains('fu-line') || g.classList.contains('fd-line') || g.classList.contains('sp-line') || g.classList.contains('st-line') || g.classList.contains('st-lead') || g.classList.contains('st-bgnote') || g.classList.contains('wd-line') || g.classList.contains('note'))){
+      if(g.classList && (g.classList.contains('kwback') || g.classList.contains('fg-line') || g.classList.contains('kwcard-line') || g.classList.contains('cl-line') || g.classList.contains('hollowline-line') || g.classList.contains('flowline') || g.classList.contains('duo-line') || g.classList.contains('og-line') || g.classList.contains('od-line') || g.classList.contains('ht-line') || g.classList.contains('fu-line') || g.classList.contains('fd-line') || g.classList.contains('sp-line') || g.classList.contains('st-line') || g.classList.contains('st-lead') || g.classList.contains('st-bgnote') || g.classList.contains('wd-line') || g.classList.contains('note'))){
         const wm=getComputedStyle(el).writingMode;
         const to=getComputedStyle(el).textOrientation;
         if(wm) g.style.writingMode=wm;
@@ -4791,9 +4988,12 @@ function asmClear(){
     });
     asmRoot.textContent='';    // 清空 asmRoot，新句稍后钉列位
   } else if(asmEchoMode){
-    // 重复句（定格回声 · 同模板原地重播）：先把上一句成品定格克隆进回声层，再清 asmRoot
-    // 让本句在右缘原列位重演同一模板；不甩镜、不抽彩蛋，旧彩蛋留屏残影一并收掉。
-    asmEchoPush();
+    // 重复句（定格回声）：默认走「旧墨回墨」（A）——不重播模板，冻结上一句成品，底层垫淡墨克隆，
+    // 按本句开口时刻自上而下推墨线把实墨层裁出来；skip 名单里的模板保留旧「同模板原地重播」。
+    const ink=(ECHO_FREEZE_SKIP.indexOf(asmTemplate)<0) ? asmEchoInkCapture() : null;
+    const freeze=!!(ink && ink.anchors && ink.anchors.length);
+    if(freeze) asmEchoPush(true);     // 克隆当旧墨底：留在原位、压淡
+    else asmEchoPush();               // 旧逻辑：克隆左移下沉成淡影
     if(asmEggLayer) asmEggLayer.textContent='';
     asmEggEl=null; asmEggActive=false; asmEggMode='normal'; asmEggDir=null;
     if(asmWhipTimer){ clearTimeout(asmWhipTimer); asmWhipTimer=0; }
@@ -4802,9 +5002,15 @@ function asmClear(){
       asmDissolveRoot.style.transition='none';
       asmDissolveRoot.style.transform='translate(0px,0px)';
     }
-    asmRoot.textContent='';
-    asmRoot.style.transition='none';
-    asmRoot.style.transform='translate(0px,0px)';
+    if(freeze){
+      asmEchoFrozen=true; asmEchoInk=ink;
+      // 不清空 asmRoot：上一句成品原样留作实墨层；先把墨线推到当前播放位置，避免闪一下整句
+      try{ asmPaintEchoInk(nowPos()); }catch(e){}
+    }else{
+      asmRoot.textContent='';
+      asmRoot.style.transition='none';
+      asmRoot.style.transform='translate(0px,0px)';
+    }
     asmLastPhase='normal';
   } else {
     asmRoot.textContent='';
@@ -4814,7 +5020,7 @@ function asmClear(){
   asmHitSeq=0;   // glitch 唱到序号重置：新句的 z-index 从 1 重新排
   // 复位容器：结尾伴奏淡出后切句别带着残留透明度。
   // glitch 例外——压到 0，让新句在 asmBuild 末尾 requestAnimationFrame 里渐入（见下）。
-  asmRoot.style.opacity=(asmTemplate==='glitch') ? '0' : '1';
+  if(!asmEchoFrozen) asmRoot.style.opacity=(asmTemplate==='glitch') ? '0' : '1';
   // 甩镜转场动画：必须在 asmClear 里、clone 旧句之后立即触发。kwcard/hollowline 等
   // 流式模板在 asmBuild 里提前 return，若把甩镜动画留在 asmBuild 末尾会被跳过，
   // 旧句 clone 到消散层后既不平推也不 remove，就静止残留屏上。
@@ -4827,7 +5033,10 @@ function asmWipe(){
   kwwClearAll();           // 关键词壁纸持久层一并收掉
   flcClearAll();           // 甩卡片持久层一并收掉
   asmFlowLine=null;
-  asmEchoMode=false;
+  asmEchoMode=false; asmEchoFrozen=false; asmEchoInk=null;
+  if(asmRoot){ asmRoot.style.webkitMaskImage=''; asmRoot.style.maskImage=''; }
+  asmPrevText=''; kpSnap=null; kpItems=[]; kpGaps=[]; kpOld=[];   // keepedit 快照一并作废
+  srItems=[]; srGhosts=[]; srRepTimes=[];                          // stairs 分身状态一并作废
   asmEchoClear(true);
   if(asmWhipTimer){ clearTimeout(asmWhipTimer); asmWhipTimer=0; }
   asmWhipPrev=[];
@@ -5050,7 +5259,7 @@ function asmWhipAnimate(){
       // 每个元素自身的 transform，才能安全搬走并让 egg 层保持在落点。
       // 是否改染第二色：彩蛋命中后单独按 eggRecolorP 抽一次（不再必定改色）；
       // 整句同一次判定，duotone 自己两色按词交替，跳过。
-      const recolorEgg = (eggPrevTpl!=='duotone' && eggPrevTpl!=='offsetghost' && eggPrevTpl!=='odometer' && eggPrevTpl!=='halftone' && eggPrevTpl!=='flipup' && eggPrevTpl!=='flipdown' && eggPrevTpl!=='filmgate' && eggPrevTpl!=='squashpop' && eggPrevTpl!=='stretch' && eggPrevTpl!=='wedge') && (Math.random()<eggRecolorP);
+      const recolorEgg = (eggPrevTpl!=='duotone' && eggPrevTpl!=='offsetghost' && eggPrevTpl!=='odometer' && eggPrevTpl!=='halftone' && eggPrevTpl!=='flipup' && eggPrevTpl!=='flipdown' && eggPrevTpl!=='filmgate' && eggPrevTpl!=='squashpop' && eggPrevTpl!=='stretch' && eggPrevTpl!=='wedge' && eggPrevTpl!=='cardlift') && (Math.random()<eggRecolorP);
       prev.forEach(el=>{
         const cur=el.style.transform;
         // 甩镜位移必须「prepend 到最前」，而不是 append 到末尾：
@@ -5097,6 +5306,7 @@ function asmDir(){
 }
 function asmBuild(){
   asmClear();
+  if(asmEchoFrozen) return;                  // 回声·旧墨回墨：上一句成品已冻作实墨层，不重建
   if(asmTemplate!=='kwwall') kwwClearAll();  // 离开关键词壁纸模板：把持久壁纸层收干净
   if(asmTemplate!=='flingcard') flcClearAll(); // 离开甩卡片模板：把它的持久层收干净
   kwBackEl=null; kwBackT0=-1; kwBackT1=-1;   // 换句重置关键词背景引用与时间区间
@@ -5119,7 +5329,7 @@ function asmBuild(){
   // 字列水平基准：默认和原竖排列同一条右缘线（sr.x 是 stage 左缘，配合它 32px 宽，
   // 列实际右缘在 sr.x+width）。kwglow/anim 改「整列居中」：以屏幕水平中心为列中心线，
   // 每个词落位时再减去自身半宽（见下方循环），让整列视觉居中。
-  let baseX = (asmTemplate==='kwglow'||asmTemplate==='anim'||asmTemplate==='kwcard') ? VW/2 : sr.x;
+  let baseX = (asmTemplate==='kwglow'||asmTemplate==='anim'||asmTemplate==='kwcard'||asmTemplate==='cardlift'||asmTemplate==='keepedit'||asmTemplate==='stairs') ? VW/2 : sr.x;
   const dir=asmDir();
   // anim：每句按当前主题色生成一次柔和色系，供正文词随机取色（主题色占主导）。
   if(asmTemplate==='anim'){
@@ -5218,6 +5428,21 @@ function asmBuild(){
   // wedge（斜楔劈列）：独立竖排流式排版，不走下方通用 loop
   if(asmTemplate==='wedge'){
     asmBuildWedge(baseX, base, metaIdx);
+    return;
+  }
+  // cardlift（卡片抬字）：每个字一张卡片，唱到从左扫入字格、向右扫出；独立双排流式排版
+  if(asmTemplate==='cardlift'){
+    asmBuildCardlift(baseX, base, metaIdx);
+    return;
+  }
+  // keepedit（保留编辑）：近似相邻句群专用——共享词原位保留，差异词原地增删换
+  if(asmTemplate==='keepedit'){
+    asmBuildKeepedit(baseX, base, metaIdx);
+    return;
+  }
+  // stairs（同源分身阶梯）：同句内连续重复同一词块专用——主列一份，每遍重复向右踏出一阶空心分身
+  if(asmTemplate==='stairs'){
+    asmBuildStairs(baseX, base, metaIdx);
     return;
   }
   // odometer（滚轮停字）：独立竖排流式排版，不走下方通用 loop
@@ -5698,6 +5923,717 @@ function asmBuildKwcard(baseX, base, metaIdx){
     // 启动特效循环驱动旁注动画（fxFrame 里有 kwNote 分支，会一直续跑）。
     if(!fxRAF){ fxLast=0; fxRAF=requestAnimationFrame(fxFrame); }
   }
+}
+/* —— cardlift（卡片抬字）——
+   每个 token（中文一字 / 英文整词）各自一张卡片：唱到时卡片从左扫入小窗（同 kwcard
+   的扫色方向），把反色墨字送出来，停一拍后向右扫出，露出底下同色的主题色字。
+   双排：整句按非空格 token 数拆成左右两列（左 2/3、右 1/3，round），两列各自竖排流式、
+   底部对齐（右列底边与左列底边齐平），列间只留卡片外沿缝隙 CL_GAP（紧贴）；整块水平/垂直居中。
+   彩蛋「回洗」（CL_EGG_P）：整句停稳后停 CL_EGG_DELAY 一拍，若本句抽中，全部卡片按读序
+   用压缩时长（CL_EGG_RISE/HOLD/EXIT + 字间 CL_EGG_STAG）再扫一遍，像被重新印了一遍。
+   结构见 CSS 注释；节奏全部由 asmPaintCardlift 按播放位置 p 逐帧算（暂停冻住、回拖复原）。 */
+function asmBuildCardlift(baseX, base, metaIdx){
+  const cs=getComputedStyle(document.documentElement);
+  const solidOf=c=>'rgb('+Math.round(c[0])+','+Math.round(c[1])+','+Math.round(c[2])+')';
+  const a=(_kwRGB&&_kwRGB.length===3)?_kwRGB:(parseRgbStr(cs.getPropertyValue('--awc1').trim())||[255,255,255]);
+  const fsPx=parseFloat(cs.getPropertyValue('--fs'))||22;
+  // 反色墨字：按卡片底色 a 的相对亮度二选一（浅底深墨 / 深底白墨，同 duotone 章上墨）
+  const lin=v=>{ v/=255; return v<=0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055,2.4); };
+  const L=0.2126*lin(a[0])+0.7152*lin(a[1])+0.0722*lin(a[2]);
+  const colInk=(L>0.5)?'rgb(18,18,18)':'rgb(255,255,255)';
+  const colA=solidOf(a);
+  // 1) 取正文 token（括号 token 不进正文）；按非空格 token 数决定左列分界（左 2/3、右 1/3）
+  const vis=[];
+  for(const tk of toks){ if(metaIdx.has(tk.a)) continue; vis.push(tk); }
+  let total=0;
+  for(const tk of vis){ if(tk.k!=='sp') total+=1; }
+  let leftN=total;
+  if(total>=2) leftN=Math.max(1, Math.min(total-1, Math.round(total*2/3)));
+  // 2) 归属列：非空格按出现顺序数；空格跟随它前面那个非空格所在的列
+  const rows=[]; let seen=0;
+  for(const tk of vis){
+    if(tk.k==='sp'){ rows.push({tk, col:(seen<leftN?0:1), sp:true}); continue; }
+    rows.push({tk, col:(seen<leftN?0:1), sp:false}); seen+=1;
+  }
+  // 每列裁掉列首/列尾的空格（避免列头列尾挂一段空白）；只剩空格时整行丢弃
+  const cols=[[],[]];
+  for(let c=0;c<2;c++){
+    const arr=rows.filter(r=>r.col===c);
+    while(arr.length && arr[0].sp) arr.shift();
+    while(arr.length && arr[arr.length-1].sp) arr.pop();
+    cols[c]=arr;
+  }
+  // 3) 建两列容器（右列无词时不建）
+  const lineL=document.createElement('div');
+  lineL.className='cl-line cl-col-l';
+  asmRoot.appendChild(lineL);
+  let lineR=null;
+  if(cols[1].some(r=>!r.sp)){
+    lineR=document.createElement('div');
+    lineR.className='cl-line cl-col-r';
+    asmRoot.appendChild(lineR);
+  }
+  const addToken=(tk, line)=>{
+    const el=document.createElement('span');
+    if(tk.k==='sp'){
+      el.className='cl-ch cl-sp';
+      el.textContent=String.fromCharCode(160);
+      line.appendChild(el);
+      return;
+    }
+    const isWord=(tk.k==='w');
+    el.className='cl-ch'+(isWord?' cl-wd':'');
+    // 底字：最终的主题色字（默认隐藏，卡片到位那一帧起显形；显形后被卡片盖住）
+    const glyph=document.createElement('span');
+    glyph.className='cl-glyph';
+    glyph.textContent=tk.s;
+    glyph.style.color=colA;
+    glyph.style.opacity='0';
+    // 字格小窗 + 卡片 + 反色墨字
+    const mask=document.createElement('span');
+    mask.className='cl-mask';
+    const card=document.createElement('span');
+    card.className='cl-card';
+    card.style.backgroundColor=colA;
+    const ink=document.createElement('span');
+    ink.className='cl-ink';
+    ink.textContent=tk.s;
+    ink.style.color=colInk;
+    card.appendChild(ink);
+    mask.appendChild(card);
+    el.appendChild(glyph);
+    el.appendChild(mask);
+    line.appendChild(el);
+    asmWords.push({el, tk});
+  };
+  for(const r of cols[0]) addToken(r.tk, lineL);
+  if(lineR) for(const r of cols[1]) addToken(r.tk, lineR);
+  // 4) 列位：两列顶端对齐、整块水平/垂直居中；列间缝隙 = 两侧卡片留边(0.18em×2) + CL_GAP（紧贴）
+  const rL=lineL.getBoundingClientRect();
+  const lw=rL.width, lh=rL.height;
+  let rw=0, rh=0;
+  if(lineR){ const rR=lineR.getBoundingClientRect(); rw=rR.width; rh=rR.height; }
+  const gapPx=fsPx*(2*CL_PADX + CL_GAP);
+  const totalW=lw + (lineR ? gapPx+rw : 0);
+  const blockH=Math.max(lh, rh);
+  const topY=Math.max(8, Math.min(window.innerHeight-blockH-8, (window.innerHeight-blockH)/2));
+  const leftX=Math.max(8, Math.min(window.innerWidth-totalW-8, baseX-totalW/2));
+  lineL.style.transform='translate('+leftX.toFixed(1)+'px,'+topY.toFixed(1)+'px)';
+  // 右列底部对齐：右列底边与左列底边齐平（左列长，右列往下落 blockH-rh）
+  if(lineR) lineR.style.transform='translate('+(leftX+lw+gapPx).toFixed(1)+'px,'+(topY+blockH-rh).toFixed(1)+'px)';
+  // 落到「未唱」初态：卡片从右侧裁尽（不可见），底字也隐藏
+  for(const w of asmWords){
+    if(w.tk.k==='sp') continue;
+    w.clCard=w.el.querySelector('.cl-card');
+    w.clGlyph=w.el.querySelector('.cl-glyph');
+    w.clOp=null; w.clClip=null;
+    clApplyClip(w, CL_HIDE);      // 卡片还收在左侧之外 → 整格不可见
+    clApplyGlyph(w, false);
+  }
+  // 彩蛋「回洗」每句抽一次（不按字抽：一句只回洗一遍才像彩蛋）
+  clEggOn=(CL_EGG_P>0 && Math.random()<CL_EGG_P);
+}
+function clApplyGlyph(w, on){
+  const s=on?'1':'0';
+  if(w.clOp!==s){ w.clOp=s; w.clGlyph.style.opacity=s; }
+}
+function clApplyClip(w, s){
+  if(w.clClip!==s){ w.clClip=s; w.clCard.style.clipPath=s; }
+}
+/* cardlift 独立绘制：逐字「未唱不可见 → 卡片从左扫入送字（CL_RISE，cubic easeOut）
+   → 停 CL_HOLD → 卡片向右扫出露底字（CL_EXIT，easeInQuad）→ 只剩主题色字」
+   + 尾奏淡出。纯按播放位置算，暂停冻住、回拖复原；入场交给甩镜。 */
+function asmPaintCardlift(p){
+  const sec=asmSection(p);
+  if(sec==='outro') outroTitleTick(p);     // 尾奏 > 5 秒：歌名侧标落款（复用前奏 #asmPrelude）
+  let outOp=1;
+  if(sec==='outro' && vocalEnd>0){
+    const dt=p-vocalEnd;
+    if(outroTitleEligible()){
+      outOp=1-Math.max(0, Math.min(1, dt/OUTRO_FADE_TITLE));
+    }else{
+      const f1=Math.max(0, Math.min(1, dt/OUTRO_WINDOW));
+      outOp=1-f1*0.92;
+      if(dt>OUTRO_SINK_AT){
+        const k=Math.max(0, Math.min(1, (dt-OUTRO_SINK_AT)/OUTRO_SINK_DUR));
+        outOp*=(1-k);
+      }
+    }
+  }
+  const t1=CL_RISE, t2=CL_RISE+CL_HOLD, t3=CL_RISE+CL_HOLD+CL_EXIT;
+  // 彩蛋「回洗」时间基准：整句停稳 = 最后一张卡扫出完毕（max(s0)+t3）；
+  // 再停 CL_EGG_DELAY 起按读序逐字重演（同样的三拍，只用 CL_EGG_* 的压缩时长）。
+  // 到下一个换句点（nextT0）不够播完整段就压小字间距，实在塞不下（<0.05s 余量）本句不演，
+  // 避免刚起洗就被甩镜截断。纯按播放位置算：暂停冻住、回拖自然复原。
+  const eggPer=CL_EGG_RISE+CL_EGG_HOLD+CL_EGG_EXIT;
+  let rlBase=-1, rlN=0, rlStag=CL_EGG_STAG;
+  if(clEggOn){
+    let lastEnd=-1;
+    for(const w of asmWords){
+      if(w.tk.k==='sp' || !w.clCard) continue;
+      const sd=starts[w.tk.a];
+      if(sd===undefined) continue;
+      rlN++;
+      if(sd+t3>lastEnd) lastEnd=sd+t3;
+    }
+    if(lastEnd>=0){
+      const start=lastEnd+CL_EGG_DELAY;
+      const avail=nextT0-0.02-start-eggPer;
+      if(avail<0.05){ rlBase=-1; }
+      else{
+        rlBase=start;
+        if(rlN>1) rlStag=Math.min(CL_EGG_STAG, avail/(rlN-1));
+      }
+    }
+  }
+  const e1=CL_EGG_RISE, e2=CL_EGG_RISE+CL_EGG_HOLD;
+  let wi=-1;
+  for(const w of asmWords){
+    if(w.tk.k==='sp' || !w.clCard) continue;
+    const s0=starts[w.tk.a];
+    if(s0===undefined) continue;
+    wi++;
+    const t=p-s0;
+    if(t<=0){
+      clApplyClip(w, CL_HIDE); clApplyGlyph(w, false);
+    }else if(t<t1){
+      const k=t/t1, e=1-(1-k)*(1-k)*(1-k);   // 从左扫入：cubic easeOut，右边界往右退
+      clApplyClip(w, 'inset(0 '+(100-e*100).toFixed(2)+'% 0 0)'); clApplyGlyph(w, false);
+    }else if(t<t2){
+      clApplyClip(w, CL_FULL); clApplyGlyph(w, true);   // 落位停一拍：卡片满窗盖住底字
+    }else if(t<t3){
+      const k=(t-t2)/CL_EXIT, e=k*k;         // 离场：左边界往右收，卡片向右扫出（easeInQuad）
+      clApplyClip(w, 'inset(0 0 0 '+(e*100).toFixed(2)+'%)'); clApplyGlyph(w, true);
+    }else{
+      clApplyClip(w, CL_GONE); clApplyGlyph(w, true);   // 扫尽：只剩底下的主题色字
+    }
+    // 彩蛋「回洗」：读到本字的时刻 r0 之后，用压缩节奏把三拍再走一遍（覆盖上面的终态）
+    if(rlBase>=0){
+      const tau=p-(rlBase+wi*rlStag);
+      if(tau>0){
+        if(tau<e1){
+          const k=tau/e1, e=1-(1-k)*(1-k)*(1-k);
+          clApplyClip(w, 'inset(0 '+(100-e*100).toFixed(2)+'% 0 0)'); clApplyGlyph(w, false);
+        }else if(tau<e2){
+          clApplyClip(w, CL_FULL); clApplyGlyph(w, true);
+        }else if(tau<eggPer){
+          const k=(tau-e2)/CL_EGG_EXIT, e=k*k;
+          clApplyClip(w, 'inset(0 0 0 '+(e*100).toFixed(2)+'%)'); clApplyGlyph(w, true);
+        }else{
+          clApplyClip(w, CL_GONE); clApplyGlyph(w, true);
+        }
+      }
+    }
+  }
+  asmRoot.style.opacity=outOp.toFixed(3);
+}
+/* —— keepedit（保留编辑）—— 近似相邻句群专用，不进随机池。
+   第 1 句照常按 wt 从右入位；第 2 句起只保留与上一句相同的 token 在原位，
+   差异做原地编辑（首尾添加 / 中间插入让位 / 替换 / 删除合拢）；完全相同的句子走 echoLine。
+   所有动作都是播放位置 p 的纯函数（暂停冻住、回拖可逆）；进入/退出靠跨模板甩镜，
+   run 内部同模板重建不甩镜（模板不入 asmShouldWhip 名单）。 */
+const KP_SIM=0.6;             // 近似阈值：token 级 LCS / min(两句 token 数)
+const KP_OPEN=0.16;           // 间隙提前打开量：新词开唱前多少秒开始让位（秒）
+const KP_SLIDE=0.22;          // 新词从屏幕右侧滑入时长（秒，cubic easeOut）
+const KP_CLOSE=0.22;          // 纯删除（无新词补位）时后缀合拢时长（秒）
+const KP_INK_DIM=0.40;        // 「旧墨」淡度：保留词未重唱时 .kp-in 底色的透明度
+const KP_INK_MIN=0.14;        // 单字回墨最短时长（秒）
+const KP_INK_MAX=0.45;        // 单字回墨最长时长（秒；默认铺到下一个词的开口时刻）
+const KP_GAP=0.06;            // 相邻 token 间距（× --fs）
+const KP_SPACE=0.34;          // 原文空格折算的竖向间隔（× --fs；英文词间空白）
+let kpSnap=null;              // 上一句最终版面快照 {text, items:[{s,k,meta,x,y,w,h}]}
+let kpItems=[];               // 本句渲染项
+let kpGaps=[];                // 间隙（共享段让位/合拢）及时间窗
+let kpOld=[];                 // 本句退场旧词元素 [{el,inEl,tStart,tEnd}]
+
+// 对齐用 token：内容单元（中文一字 / 英文整词）+ 附着标点。
+// 纯标点 token（括号、逗号、引号等）并入相邻内容单元：前置标点贴后一个词、后置标点贴前一个词，
+// 不单独参与 diff——否则两句只共享几个括号就会被判成「相似」或把括号当锚点。
+function kpGroupChars(chars){
+  const out=[]; let lead=''; let leadA=-1;
+  const isPunct=s=>/^[，。、！？；：…—,\.!?;:'"“”‘’()（）【】\[\]《》~～\-]$/.test(s);
+  for(const tk of tokenize(chars)){
+    if(tk.k==='sp') continue;
+    if(tk.k==='c' && isPunct(tk.s)){
+      // 紧贴前词的标点（中间没空格）收进前词尾巴；被空格隔开的（如 "fault (Girl)" 的
+      // 左括号）留给后一个词当前缀，不把孤立括号粘到前一个词上
+      if(out.length && tk.a===out[out.length-1].b){ out[out.length-1].s+=tk.s; out[out.length-1].b=tk.b; }
+      else{ lead+=tk.s; if(leadA<0) leadA=tk.a; }
+      continue;
+    }
+    let st=tk.s, aa=tk.a;
+    if(lead){ st=lead+st; aa=leadA; lead=''; leadA=-1; }
+    out.push({k:tk.k, s:st, a:aa, b:tk.b});
+  }
+  if(lead){
+    if(out.length) out[out.length-1].s+=lead;
+    else if(chars.length) out.push({k:'c', s:lead, a:0, b:chars.length});
+  }
+  return out;
+}
+function kpTokList(text){ return kpGroupChars(Array.from(text||'')); }
+function kpNorm(s){ return String(s).toLowerCase(); }
+// token 级对齐：先裁公共前缀、再裁公共后缀，中段做 LCS（重复词稳定落在中段，不走偏）
+function kpAlign(prevToks, curToks){
+  const n=prevToks.length, m=curToks.length;
+  const eq=(i,j)=>kpNorm(prevToks[i].s)===kpNorm(curToks[j].s);
+  let p=0;
+  while(p<n && p<m && eq(p,p)) p++;
+  let sfx=0;
+  while(sfx<n-p && sfx<m-p && eq(n-1-sfx, m-1-sfx)) sfx++;
+  const pairs=[];
+  for(let i=0;i<p;i++) pairs.push([i,i]);
+  const a0=p, a1=n-sfx, b0=p, b1=m-sfx, na=a1-a0, nb=b1-b0;
+  if(na>0 && nb>0){
+    const dp=Array.from({length:na+1},()=>new Uint16Array(nb+1));
+    for(let i=na-1;i>=0;i--){
+      for(let j=nb-1;j>=0;j--){
+        dp[i][j]=eq(a0+i, b0+j) ? (1+dp[i+1][j+1]) : Math.max(dp[i+1][j], dp[i][j+1]);
+      }
+    }
+    let i=0, j=0;
+    while(i<na && j<nb){
+      if(eq(a0+i, b0+j)){ pairs.push([a0+i, b0+j]); i++; j++; }
+      else if(dp[i+1][j]>=dp[i][j+1]) i++;
+      else j++;
+    }
+  }
+  for(let i=0;i<sfx;i++) pairs.push([n-sfx+i, m-sfx+i]);
+  return pairs;
+}
+function kpSim(a,b){
+  const A=kpTokList(a), B=kpTokList(b);
+  if(!A.length || !B.length) return 0;
+  return kpAlign(A,B).length/Math.min(A.length, B.length);
+}
+function asmBuildKeepedit(baseX, base, metaIdx){
+  kpItems=[]; kpGaps=[]; kpOld=[];
+  const cs=getComputedStyle(document.documentElement);
+  const fsPx=parseFloat(cs.getPropertyValue('--fs'))||22;
+  const S=fsPx*KP_GAP;
+  const SP=fsPx*KP_SPACE;
+  const VW=window.innerWidth, VH=window.innerHeight;
+  const r1=v=>Math.round(v*10)/10;
+  const curText=charsArr.join('');
+  const curToks=kpGroupChars(charsArr);
+  // 1) 建 token 元素并量尺寸（每个 token 一个竖排小块：汉字直立、英文整词侧躺）；
+  //    gb = 该 token 前原有空格折算的竖向间隔（不渲染空格块，按间距补回英文词间空白）
+  const items=[];
+  for(let i=0;i<curToks.length;i++){
+    const tk=curToks[i];
+    const isMeta=metaIdx.has(tk.a);
+    let gb=0;
+    if(i>0 && /\s/.test(charsArr.slice(curToks[i-1].b, tk.a).join(''))) gb=r1(SP);
+    const el=document.createElement('span');
+    el.className='kp-tok'+(tk.k==='w'?' kp-wd':'')+(isMeta?' kp-meta':'');
+    const inEl=document.createElement('span');
+    inEl.className='kp-in';
+    inEl.textContent=tk.s;
+    el.appendChild(inEl);
+    asmRoot.appendChild(el);
+    const r=el.getBoundingClientRect();
+    const st=(starts[tk.a]!==undefined)?starts[tk.a]:t0;
+    items.push({tk, el, inEl, s:tk.s, isMeta, w:r1(r.width), h:r1(r.height), gb, t:st,
+      role:'ins', x:0, y:0, prevY:0, rank:-1});
+  }
+  // 2) 尝试与上一句对齐（上一句必须也由本模板画、文本吻合、相似度过线）
+  const prevSnap=kpSnap;
+  let prevToks=null, pairs=null;
+  if(asmPrevTemplate==='keepedit' && prevSnap && asmPrevText && prevSnap.text===asmPrevText){
+    const pt=kpTokList(asmPrevText);
+    if(pt.length===prevSnap.items.length && curToks.length>0){
+      const pr=kpAlign(pt, curToks);
+      if(pr.length>0 && pr.length/Math.min(pt.length, curToks.length)>=KP_SIM){
+        prevToks=pt; pairs=pr;
+      }
+    }
+  }
+  // 3) 版面
+  if(pairs){
+    const retByCur=new Map(), rankByCur=new Map();
+    pairs.forEach(([pi,ci])=>{ retByCur.set(ci,pi); });
+    const retList=pairs.map(([,ci])=>ci);      // pairs 按 cur 顺序递增
+    retList.forEach((ci,r)=>rankByCur.set(ci,r));
+    // 保留 token 的宽高/前置空格沿用上一句快照（不重新量）：保证连续多句重建时位置链
+    // 不因亚像素量化产生漂移；新 token 才用本句实量尺寸。
+    for(const [pi,ci] of pairs){
+      const ps=prevSnap.items[pi];
+      items[ci].w=ps.w; items[ci].h=ps.h; items[ci].gb=ps.gb||0;
+    }
+    const stepAfter=ci=>items[ci].h+S+((ci+1<items.length)?items[ci+1].gb:0);
+    const anchor=retList[0];                   // 锚点 = 第一个保留 token（钉在上一句原位）
+    const ys=new Array(items.length);
+    ys[anchor]=r1(prevSnap.items[retByCur.get(anchor)].y);
+    for(let ci=anchor-1;ci>=0;ci--) ys[ci]=r1(ys[ci+1]-stepAfter(ci));
+    for(let ci=anchor+1;ci<items.length;ci++) ys[ci]=r1(ys[ci-1]+stepAfter(ci-1));
+    for(let ci=0;ci<items.length;ci++){
+      const it=items[ci];
+      it.y=ys[ci];
+      if(retByCur.has(ci)){
+        const ps=prevSnap.items[retByCur.get(ci)];
+        it.role='ret';
+        it.x=ps.x;                             // 保留 token 横向也不重算，钉原坐标
+        it.prevY=ps.y;
+        it.rank=rankByCur.get(ci);
+        // 旧墨→实墨两层：底层 .kp-in 着旧墨淡色，叠一层同字实墨 .kp-lit（paint 按回墨进度裁切）
+        it.inEl.style.color='color-mix(in srgb, var(--awc1, var(--c1, #fff)) '+(KP_INK_DIM*100).toFixed(0)+'%, transparent)';
+        const lit=document.createElement('span');
+        lit.className='kp-lit'; lit.setAttribute('aria-hidden','true'); lit.textContent=it.s;
+        lit.style.clipPath='inset(0 0 100% 0)';
+        it.inEl.appendChild(lit);
+        it.litEl=lit;
+      }else{
+        it.x=r1(baseX-it.w/2);
+      }
+    }
+    // 间隙：夹在两个保留对之间（mid）的才会推动后续保留词让位/合拢；两端只做新旧出入
+    const pStep=pi=>{ const a=prevSnap.items[pi], b=prevSnap.items[pi+1]; return a.h+S+((b&&b.gb)||0); };
+    const bounds=[[-1,-1]].concat(pairs, [[prevToks.length, curToks.length]]);
+    for(let g=0;g<bounds.length-1;g++){
+      const pC=bounds[g][0], cC=bounds[g][1], pN=bounds[g+1][0], cN=bounds[g+1][1];
+      const ins=[], del=[];
+      for(let ci=cC+1;ci<cN;ci++) ins.push(ci);
+      for(let pi=pC+1;pi<pN;pi++) del.push(pi);
+      if(!ins.length && !del.length) continue;
+      const mid=(g>0 && g<bounds.length-2);
+      let hIns=0, hDel=0;
+      if(mid){
+        // 让位/合拢量 = 当前跨距 − 上句跨距，拆成「新增」与「删去」两笔：
+        // curSpan/prevSpan 从左侧保留词走到右侧保留词；direct 为无插入无删除时的直接步进
+        //（两端都是保留词，h/gb 都沿用快照，两句的 direct 完全一致）
+        let curSpan=0; for(let k=cC;k<cN;k++) curSpan+=stepAfter(k);
+        let prevSpan=0; for(let k=pC;k<pN;k++) prevSpan+=pStep(k);
+        const direct=items[cC].h+S+items[cN].gb;
+        hIns=r1(curSpan-direct); hDel=r1(prevSpan-direct);
+      }
+      const tp0=(typeof t0==='number')?t0:0;
+      let tStart, tEnd;
+      if(ins.length){
+        tEnd=items[ins[0]].t;                  // 第一个新词入位时刻：间隙在此前打开到位
+        tStart=Math.max(tp0, tEnd-KP_OPEN);    // 提前量不跨到上一句（本模板还没接手时不算）
+      }else{
+        tStart=tp0;                            // 只删不补：句首直接合拢
+        tEnd=tStart+KP_CLOSE;
+      }
+      const gap={ins, del, hIns, hDel, mid, leftRank:g-1, tStart, tEnd};
+      kpGaps.push(gap);
+      // 退场旧词元素：按上一句快照原位重建。有补位新词时旧词留到新词开滑那一刻再退
+      // （新词从右滑入的 0.22s 里与旧词交叠，槽位不出现空窗）；纯删除则句首直接退。
+      const tOld0=ins.length?tEnd:tStart;
+      const tOld1=tOld0+KP_CLOSE;
+      for(const pi of del){
+        const ps=prevSnap.items[pi];
+        const el=document.createElement('span');
+        el.className='kp-old'+(ps.k==='w'?' kp-wd':'')+(ps.meta?' kp-meta':'');
+        const inEl=document.createElement('span');
+        inEl.className='kp-in';
+        inEl.textContent=ps.s;
+        el.appendChild(inEl);
+        el.style.transform='translate('+ps.x.toFixed(1)+'px,'+ps.y.toFixed(1)+'px)';
+        asmRoot.appendChild(el);
+        kpOld.push({el, inEl, tStart:tOld0, tEnd:tOld1});
+      }
+    }
+  }else{
+    // 全新一句（run 起点 / 无可用快照）：整列垂直居中，各 token 按自身 wt 从右入场。
+    // 每步都按 0.1px 格累进、topY 也落到格上：下一句重建时同样的步进得到完全相同的坐标。
+    let yy=0;
+    for(let i=0;i<items.length;i++){
+      const it=items[i];
+      if(i>0) yy=r1(yy + items[i-1].h + S + it.gb);
+      it.y=yy;
+      it.x=r1(baseX-it.w/2);
+    }
+    const blockH=items.length?r1(items[items.length-1].y + items[items.length-1].h):0;
+    const topY=r1(Math.max(8, Math.min(VH-blockH-8, (VH-blockH)/2)));
+    for(const it of items){ it.y=r1(it.y+topY); }
+  }
+  // 3b) 回墨时间窗：保留词从自己的开口时刻起把实墨扫出来；时长默认铺到下一个词开口（有上下限）
+  for(let i=0;i<items.length;i++){
+    const it=items[i];
+    if(it.role!=='ret') continue;
+    const tn=(i+1<items.length)?items[i+1].t:null;
+    let d=(tn!=null)?(tn-it.t):KP_INK_MAX;
+    if(!(d>0)) d=KP_INK_MIN;
+    let dur=Math.max(KP_INK_MIN, Math.min(KP_INK_MAX, d));
+    if(typeof t1==='number' && t1>it.t) dur=Math.min(dur, Math.max(0.06, t1-it.t));
+    it.ink0=it.t; it.ink1=it.t+dur; it._k=-1;
+  }
+  // 4) 初始落位：保留词立即可见，新词先藏（paint 按 wt 放出）
+  for(const it of items){
+    it.el.style.transform='translate('+it.x.toFixed(1)+'px,'+it.y.toFixed(1)+'px)';
+    it.el.style.opacity=(it.role==='ret')?'1':'0';
+  }
+  kpItems=items;
+  // 5) 存快照（供下一句对齐用；gb 一并存，保留词的步进才可复现）。
+  //    保留词记「本句唱完时的最终显示位置」= 上句原位 + 中间间隙净位移，确保下一句续演零漂移。
+  kpSnap={ text: curText, items: items.map(it=>{
+    let yy=it.y;
+    if(it.role==='ret'){
+      let sh=0;
+      for(const g of kpGaps){ if(g.mid && g.leftRank<it.rank) sh += g.hIns - g.hDel; }
+      yy=r1(it.prevY+sh);
+    }
+    return {s:it.s, k:it.tk.k, meta:it.isMeta, gb:it.gb, x:it.x, y:yy, w:it.w, h:it.h};
+  }) };
+}
+/* keepedit 独立绘制：保留词按间隙进度位移（让位/合拢）+ 唱到回墨（旧墨→实墨）；
+   新词 wt 时从右滑入；旧词按所属间隙时间窗淡出。纯按播放位置算，暂停冻住、回拖复原。 */
+function asmPaintKeepedit(p){
+  const sec=asmSection(p);
+  if(sec==='outro') outroTitleTick(p);
+  let outOp=1;
+  if(sec==='outro' && vocalEnd>0){
+    const dt=p-vocalEnd;
+    if(outroTitleEligible()){
+      outOp=1-Math.max(0, Math.min(1, dt/OUTRO_FADE_TITLE));
+    }else{
+      const f1=Math.max(0, Math.min(1, dt/OUTRO_WINDOW));
+      outOp=1-f1*0.92;
+      if(dt>OUTRO_SINK_AT){
+        const k=Math.max(0, Math.min(1, (dt-OUTRO_SINK_AT)/OUTRO_SINK_DUR));
+        outOp*=(1-k);
+      }
+    }
+  }
+  const VW=window.innerWidth;
+  const cl=v=>Math.max(0, Math.min(1, v));
+  for(const g of kpGaps){
+    const k=cl((p-g.tStart)/Math.max(0.001, g.tEnd-g.tStart));
+    g._o=1-Math.pow(1-k,3);        // 打开（让位）：easeOutCubic
+    g._d=k*k*(3-2*k);              // 收拢（删除）：smoothstep
+  }
+  for(const it of kpItems){
+    let y=it.y, op=1, tx=0;
+    if(it.role==='ret'){
+      let sh=0;
+      for(const g of kpGaps){
+        if(g.mid && g.leftRank<it.rank) sh += g.hIns*g._o - g.hDel*g._d;
+      }
+      y=it.prevY+sh;
+    }else{
+      const t=p-it.t;
+      if(t<=0){
+        op=0; tx=VW-it.x+40;
+      }else if(t<KP_SLIDE){
+        const k=t/KP_SLIDE, e=1-Math.pow(1-k,3);
+        op=Math.min(1, k/0.35); tx=(1-e)*(VW-it.x+40);
+      }
+    }
+    // 唱到回墨（A）：保留词随开口自上而下扫回实墨——只裁 .kp-lit 实墨层，不加光、不放大
+    if(it.role==='ret' && it.litEl){
+      const k=cl((p-it.ink0)/Math.max(0.001, it.ink1-it.ink0));
+      if(it._k!==k){
+        it._k=k;
+        if(k>=1) it.litEl.style.clipPath='';
+        else if(k<=0) it.litEl.style.clipPath='inset(0 0 100% 0)';
+        else it.litEl.style.clipPath='inset(0 0 '+((1-k)*100).toFixed(2)+'% 0)';
+      }
+    }
+    it.el.style.transform='translate('+(it.x+tx).toFixed(1)+'px,'+y.toFixed(1)+'px)';
+    it.el.style.opacity=op.toFixed(3);
+  }
+  // 退场旧词：随所属间隙时间窗淡出并微缩
+  for(const o of kpOld){
+    const k=cl((p-o.tStart)/Math.max(0.001, o.tEnd-o.tStart));
+    const d=k*k*(3-2*k);
+    o.el.style.opacity=(1-d).toFixed(3);
+    o.inEl.style.transform=d>0?('scale('+(1-0.12*d).toFixed(3)+')'):'';
+  }
+  asmRoot.style.opacity=outOp.toFixed(3);
+}
+/* —— stairs（同源分身阶梯）—— 同句内连续重复同一词块专用（如 "I want you" ×3），不进随机池。
+   本句整句由同一单元 U 连续重复 k 遍构成（U^2 起；单 token 单元要求 k≥3，避开「谢谢 / bye bye」这类普通叠词）。
+   主列只留一份 U：第一遍逐词从右滑入；第 2 遍起主列退成旧墨、按本遍各词开口自上而下扫回实墨。
+   每遍开口时从主列生出一份分身，纯向右踏一阶（+SR_STEP_X·fs，不下沉）；分身滑出途中从实墨渐变为
+   空心描边（1px 轮廓、填充淡出），落位后只有轮廓可读；近阶 62%、远阶 36%（空心描边比淡影需要更高不透明度）。
+   全部是播放位置 p 的纯函数，暂停冻住、回拖可逆。 */
+const SR_SLIDE=0.32;        // 分身从主列滑到阶位的时长（秒，cubic easeOut；同 ECHO_SLIDE）
+const SR_STEP_X=1.15;       // 每阶向右位移（× --fs；同 ECHO_DX）
+const SR_OP=0.62;           // 近阶（第 2 遍）空心描边不透明度
+const SR_OP_OLD=0.36;       // 更远阶（第 3 遍起）空心描边不透明度
+let srItems=[];             // 主列 token 渲染项
+let srGhosts=[];            // 淡影分身组
+let srRepTimes=[];          // 每遍首词开口时刻（k 个）
+let srUnitN=0, srReps=1;    // 重复单元 token 数 m / 重复遍数 k
+// 同句重复识别：返回 {m, k} 或 null。比较用「小写 + 去尾随标点」，显示仍用原文首遍。
+function srParse(text){
+  const toks=kpTokList(text||'');
+  const n=toks.length;
+  if(n<2) return null;
+  const key=s=>kpNorm(s).replace(/[，。、！？；：…,.!?;:'"“”‘’()（）【】\[\]《》~～\-]+$/,'');
+  const keys=toks.map(t=>key(t.s));
+  if(keys.some(x=>!x)) return null;
+  for(let m=1;m*2<=n;m++){
+    if(n%m) continue;
+    let ok=true;
+    for(let i=m;i<n;i++){ if(keys[i]!==keys[i%m]){ ok=false; break; } }
+    if(!ok) continue;
+    const k=n/m;
+    if(k<2) continue;
+    if(m===1 && k<3) continue;      // 单字/单词叠词（「谢谢」「bye bye」）不算，至少三遍才算节奏
+    return {m, k};
+  }
+  return null;
+}
+function asmBuildStairs(baseX, base, metaIdx){
+  srItems=[]; srGhosts=[]; srRepTimes=[]; srUnitN=0; srReps=1;
+  const cs=getComputedStyle(document.documentElement);
+  const fsPx=parseFloat(cs.getPropertyValue('--fs'))||22;
+  const S=fsPx*KP_GAP, SP=fsPx*KP_SPACE;
+  const VW=window.innerWidth, VH=window.innerHeight;
+  const r1=v=>Math.round(v*10)/10;
+  const curText=charsArr.join('');
+  const curToks=kpGroupChars(charsArr);
+  const pr=srParse(curText);
+  const m=pr?pr.m:Math.max(1,curToks.length), k=pr?pr.k:1;
+  srUnitN=m; srReps=k;
+  // 1) 主列：只建单元 U 的 m 个 token（.kp-in 着旧墨色 + 内叠 .kp-lit 实墨层，回墨裁切实墨层）
+  const items=[];
+  for(let i=0;i<m;i++){
+    const tk=curToks[i];
+    const isMeta=metaIdx.has(tk.a);
+    let gb=0;
+    if(i>0 && /\s/.test(charsArr.slice(curToks[i-1].b, tk.a).join(''))) gb=r1(SP);
+    const el=document.createElement('span');
+    el.className='kp-tok'+(tk.k==='w'?' kp-wd':'')+(isMeta?' kp-meta':'');
+    const inEl=document.createElement('span');
+    inEl.className='kp-in'; inEl.textContent=tk.s;
+    inEl.style.color='color-mix(in srgb, var(--awc1, var(--c1, #fff)) '+(KP_INK_DIM*100).toFixed(0)+'%, transparent)';
+    const lit=document.createElement('span');
+    lit.className='kp-lit'; lit.setAttribute('aria-hidden','true'); lit.textContent=tk.s;
+    lit.style.clipPath='';
+    inEl.appendChild(lit);
+    el.appendChild(inEl);
+    asmRoot.appendChild(el);
+    const r=el.getBoundingClientRect();
+    const it={tk, s:tk.s, isMeta, el, inEl, litEl:lit, w:r1(r.width), h:r1(r.height), gb,
+      x:0, y:0, t0st:0, starts:[], durs:[], _lit:null};
+    for(let j=0;j<k;j++){
+      const t=curToks[j*m+i];
+      it.starts.push((t && starts[t.a]!==undefined)?starts[t.a]:t0);
+    }
+    it.t0st=it.starts[0];
+    items.push(it);
+  }
+  // 2) 主列版面：竖排列（间距/空格同 keepedit），水平居中、垂直居中；主列留在标准列位，分身往右踏
+  let yy=0;
+  for(let i=0;i<m;i++){
+    const it=items[i];
+    if(i>0) yy=r1(yy + items[i-1].h + S + it.gb);
+    it.y=yy;
+    it.x=r1(baseX-it.w/2);
+  }
+  const blockH=(m>0)?r1(items[m-1].y+items[m-1].h):0;
+  const topY=r1(Math.max(8, Math.min(VH-blockH-8, (VH-blockH)/2)));
+  for(const it of items) it.y=r1(it.y+topY);
+  // 每遍回墨时长：铺到同遍下一个词开口；同遍末词铺到下一遍首词 / t1（有上下限）
+  for(let i=0;i<m;i++){
+    const it=items[i];
+    for(let j=0;j<k;j++){
+      const s=it.starts[j];
+      let nx;
+      if(i+1<m) nx=items[i+1].starts[j];
+      else if(j+1<k) nx=items[0].starts[j+1];
+      else nx=(typeof t1==='number' && t1>s)?t1:(s+KP_INK_MAX);
+      let d=nx-s;
+      if(!(d>0)) d=KP_INK_MIN;
+      let dur=Math.max(KP_INK_MIN, Math.min(KP_INK_MAX, d));
+      if(typeof t1==='number' && t1>s) dur=Math.min(dur, Math.max(0.06, t1-s));
+      it.durs.push(dur);
+    }
+  }
+  for(let j=0;j<k;j++){
+    const t=items[0].starts[j];
+    srRepTimes.push((typeof t==='number')?t:t0);
+  }
+  // 3) 分身：第 2 遍起各一个，克隆主列单元（不带 .kp-lit），初始停主列位、透明；纯向右偏
+  srGhosts=[];
+  for(let j=1;j<k;j++){
+    const g={ j, t:srRepTimes[j], dx:r1(fsPx*SR_STEP_X*j), dy:0,
+      op:(j===1?SR_OP:SR_OP_OLD), tokens:[] };
+    for(const it of items){
+      const el=document.createElement('span');
+      el.className='kp-tok kp-ghost'+(it.tk.k==='w'?' kp-wd':'')+(it.isMeta?' kp-meta':'');
+      const inEl=document.createElement('span');
+      inEl.className='kp-in'; inEl.textContent=it.s;
+      el.appendChild(inEl);
+      el.style.transform='translate('+it.x.toFixed(1)+'px,'+it.y.toFixed(1)+'px)';
+      el.style.opacity='0';
+      asmRoot.appendChild(el);
+      g.tokens.push({el, inEl, x:it.x, y:it.y, _gh:null});
+    }
+    srGhosts.push(g);
+  }
+  // 4) 初始落位：主列先藏（第 1 遍按 wt 滑入），分身透明停主列位
+  for(const it of items){
+    it.el.style.transform='translate('+it.x.toFixed(1)+'px,'+it.y.toFixed(1)+'px)';
+    it.el.style.opacity='0';
+  }
+  srItems=items;
+}
+/* stairs 独立绘制：主列第 1 遍从右滑入；第 2 遍起退旧墨按本遍逐词回墨；
+   分身按其遍开口时刻从主列位纯向右滑出：途中实心渐淡、空心描边渐显（落位纯空心），并整组淡入
+   （纯 p 函数，暂停冻住、回拖可逆）。 */
+function asmPaintStairs(p){
+  const sec=asmSection(p);
+  if(sec==='outro') outroTitleTick(p);
+  let outOp=1;
+  if(sec==='outro' && vocalEnd>0){
+    const dt=p-vocalEnd;
+    if(outroTitleEligible()){
+      outOp=1-Math.max(0, Math.min(1, dt/OUTRO_FADE_TITLE));
+    }else{
+      const f1=Math.max(0, Math.min(1, dt/OUTRO_WINDOW));
+      outOp=1-f1*0.92;
+      if(dt>OUTRO_SINK_AT){
+        const k=Math.max(0, Math.min(1, (dt-OUTRO_SINK_AT)/OUTRO_SINK_DUR));
+        outOp*=(1-k);
+      }
+    }
+  }
+  const VW=window.innerWidth;
+  const cl=v=>Math.max(0, Math.min(1, v));
+  const k=srReps;
+  let aj=0;
+  for(let j=0;j<k;j++){ if(p>=srRepTimes[j]) aj=j; }
+  for(const it of srItems){
+    let op=1, tx=0, lit='';
+    if(aj===0){
+      const t=p-it.t0st;
+      if(t<=0){ op=0; tx=VW-it.x+40; }
+      else if(t<KP_SLIDE){
+        const q=t/KP_SLIDE, e=1-Math.pow(1-q,3);
+        op=Math.min(1, q/0.35); tx=(1-e)*(VW-it.x+40);
+      }
+    }else{
+      const dur=Math.max(0.001, it.durs[aj]);
+      const q=cl((p-it.starts[aj])/dur);
+      if(q>=1) lit='';
+      else if(q<=0) lit='inset(0 0 100% 0)';
+      else lit='inset(0 0 '+((1-q)*100).toFixed(2)+'% 0)';
+    }
+    if(it._lit!==lit){ it._lit=lit; it.litEl.style.clipPath=lit; }
+    it.el.style.transform='translate('+(it.x+tx).toFixed(1)+'px,'+it.y.toFixed(1)+'px)';
+    it.el.style.opacity=op.toFixed(3);
+  }
+  for(const g of srGhosts){
+    const q=cl((p-g.t)/SR_SLIDE), e=1-Math.pow(1-q,3);
+    const ox=g.dx*e, oy=g.dy*e, op=g.op*e;
+    // 实心 → 空心：e=0 全实心，e=1 全空心描边
+    const fp=Math.round((1-e)*100), sp=Math.round(e*100);
+    const gh=fp+'|'+sp;
+    for(const tk of g.tokens){
+      tk.el.style.transform='translate('+(tk.x+ox).toFixed(1)+'px,'+(tk.y+oy).toFixed(1)+'px)';
+      tk.el.style.opacity=op.toFixed(3);
+      if(tk._gh!==gh){
+        tk._gh=gh;
+        tk.inEl.style.color='color-mix(in srgb, var(--awc1, var(--c1, #fff)) '+fp+'%, transparent)';
+        tk.inEl.style.webkitTextStrokeColor='color-mix(in srgb, var(--awc1, var(--c1, #fff)) '+sp+'%, transparent)';
+      }
+    }
+  }
+  asmRoot.style.opacity=outOp.toFixed(3);
 }
 // —— hollowline（整齐空心灌入）：整句流式渲染，复用 hollow 的「空心字 + 灌入」机制。
 //   词放进 .hollowline-line 竖排流式容器（浏览器自动排英文侧躺、自动排位），
@@ -9530,6 +10466,7 @@ const OUTRO_FADE_TITLE=1.2;     // 有落款的尾奏：最后一句退场时长
 const OUTRO_SINK_AT=3;          // 无落款的尾奏：先按 OUTRO_WINDOW 淡到 8% 残影，3 秒后再起沉到 0
 const OUTRO_SINK_DUR=1.5;       // 残影沉到 0 的时长（秒）
 function asmPaint(p){
+  if(asmEchoFrozen){ asmPaintEchoInk(p); return; }   // 回声·旧墨回墨：只推墨线，不跑模板
   if(asmTemplate==='kwwall') kwwTick(p);     // 关键词壁纸：句尾提前放大（跟随播放位置，暂停/拖动可对位）
   if(asmTemplate==='flingcard') flcTick(p);  // 甩卡片：句尾推镜/方块/开洞（独立一套状态）
   if(asmTemplate==='duotone'){ asmPaintDuotone(p); return; }   // 两色对撞：独立一套绘制，不进通用循环
@@ -9542,6 +10479,9 @@ function asmPaint(p){
   if(asmTemplate==='squashpop'){ asmPaintSquashPop(p); return; }      // 压缩弹开：独立一套绘制，不进通用循环
   if(asmTemplate==='stretch'){ asmPaintStretch(p); return; }          // 长体先立：独立一套绘制，不进通用循环
   if(asmTemplate==='wedge'){ asmPaintWedge(p); return; }              // 斜楔劈列：独立一套绘制，不进通用循环
+  if(asmTemplate==='cardlift'){ asmPaintCardlift(p); return; }        // 卡片抬字：独立一套绘制，不进通用循环
+  if(asmTemplate==='keepedit'){ asmPaintKeepedit(p); return; }        // 保留编辑：独立一套绘制，不进通用循环
+  if(asmTemplate==='stairs'){ asmPaintStairs(p); return; }            // 同源分身阶梯：独立一套绘制，不进通用循环
   const sec=asmSection(p);
   if(sec==='outro') outroTitleTick(p);   // 尾奏 > 5 秒：歌名侧标落款（复用前奏 #asmPrelude）
   // 唱前渐进：p 越接近 vocalStart，词越往列位「半位」靠拢待命
@@ -10074,6 +11014,23 @@ const G_PLAYED_DIM=0.60;   // glitch 已播过词句的暗淡下限：唱过之�
 const G_PLAYED_DECAY=0.55; // glitch 已播过词句的暗淡速率：每秒透明度下降量（1 → 0.60 约 0.73s）
 const G_PENDING_DIM=0.28;  // glitch 未播过词句的待命透明度：三档里「最暗」，永远低于播放过的 0.60
 const G_PENDING_JIT=0.06;  // glitch 未播过词句的透明度微随机浮动（±0.06），保留参差但整体仍最暗
+/* —— cardlift（卡片抬字）：每个字一张卡片，唱到时从左扫入字格小窗、停一拍后向右扫出露字 —— */
+const CL_RISE=0.20;      // 卡片从左扫入、落位字格的时长（秒，cubic easeOut）
+const CL_HOLD=0.08;      // 落位后停一拍（秒）：满窗盖住底字、反色墨字正对字格
+const CL_EXIT=0.24;      // 卡片向右扫出小窗的时长（秒，easeInQuad）
+const CL_HIDE='inset(0 100% 0 0)';   // 未唱：卡片从右侧裁尽（不可见）
+const CL_FULL='inset(0 0 0 0)';      // 落位：整张卡片满窗
+const CL_GONE='inset(0 0 0 100%)';   // 扫尽：卡片从左缘裁尽
+const CL_PADX=0.18;      // 卡片留边横向半宽（em）：必须与 CSS .cl-mask 左右 -0.18em / .cl-card padding 同步
+const CL_GAP=0.12;       // 双排时左右两列「卡片外沿」之间的横向缝隙（em，紧贴）
+/* —— cardlift 彩蛋「回洗」：整句最后一张卡扫出后停一拍，全部卡片按读序快速重演一遍（像重新印了一遍） —— */
+const CL_EGG_P=0.18;     // 每句触发概率（0–1，已固化写死；同 squashpop 余震的 0.18 量级）
+const CL_EGG_DELAY=0.10; // 整句停稳（最后一张卡扫出完毕）后到重新扫入的停顿（秒）
+const CL_EGG_RISE=0.13;  // 回洗扫入时长（秒，cubic easeOut）
+const CL_EGG_HOLD=0.04;  // 回洗落位停一拍（秒）：满窗盖住底字、反色墨字正对字格
+const CL_EGG_EXIT=0.15;  // 回洗扫出时长（秒，easeInQuad）
+const CL_EGG_STAG=0.03;  // 相邻字回洗起扫延迟（秒，按读序：左列上→下，再右列上→下）
+let clEggOn=false;       // 本句是否抽中彩蛋「回洗」（build 时按 CL_EGG_P 抽一次，paint 只读）
 let asmHitSeq=0;           // glitch 唱到序号：每唱到一个字 +1，作 z-index 依据（换句重置）
 const NEON_DECAY=0.08;   // kwglow 霓虹灯管：通电后亮度每秒衰减量（1 → NEON_MIN 约 9 秒）
 const NEON_MIN=0.30;     // kwglow 霓虹灯管：衰减下限，掉到这之后停在微弱常亮态
@@ -10415,6 +11372,7 @@ function render(s){
   // 相邻重复检测：当前句与上一句原文完全相同（且是另一句 idx，排除同句重渲染）→
   // 走「定格回声 · 同模板原地重播」的专用处理。
   const curText=s.cur||'';
+  asmPrevText=lastCurText;
   echoLine=(curText!=='' && curText===lastCurText && idx>=0 && prevIdx>=0 && idx!==prevIdx);
   lastCurText=curText;
   kwwCurIdx=idx; kwwCurText=curText; kwwNextText=(typeof s.next==='string')?s.next:'';
@@ -10442,6 +11400,30 @@ function render(s){
     // 池空时回退固定 kwcard（ASM_FIRST）。
     else if(idx===0 && ASM_POOL.intro && ASM_POOL.intro.length){ pickAsmTemplate('intro'); }
     else if(idx===0){ setAsmTemplate(ASM_FIRST); }
+    // stairs（同源分身阶梯）：本句整句由同一词块连续重复 ≥2 遍（如 "I want you"×3）→ 进入本模板。
+    // 主列一份，其余每遍开口时从主列克隆分身、纯向右踏一阶（滑出途中实心 → 空心描边）。
+    else if(curText && srParse(curText)){
+      setAsmTemplate('stairs');
+      sameRun=(lastAsmTemplate==='stairs')?sameRun+1:1;
+      lastAsmTemplate='stairs';
+    }
+    // keepedit（近似相邻句群）续演：上一句已是本模板、本句与上一句相似 → 保持本模板。
+    // 同模板重建不甩镜，画面连续靠模板内部的快照锚点维持。
+    else if(asmTemplate==='keepedit' && asmPrevText && curText && kpSim(asmPrevText, curText)>=KP_SIM){
+      setAsmTemplate('keepedit');
+      sameRun=(lastAsmTemplate==='keepedit')?sameRun+1:1;
+      lastAsmTemplate='keepedit';
+    }
+    // keepedit 起点：本句与下一句相似 → 强制进入本模板（跨模板时自动走甩镜进入）。
+    // 若上一句也是 keepedit 但与本句不相似（上一段 run 刚结束又接新 run），用哨兵
+    // 让 asmPrevTemplate≠asmTemplate，强制跨模板甩镜并让 build 当全新句处理。
+    else if(curText && (typeof s.next==='string') && s.next && kpSim(curText, s.next)>=KP_SIM){
+      const wasKeep=(asmTemplate==='keepedit');
+      setAsmTemplate('keepedit');
+      if(wasKeep) asmPrevTemplate='__kpbreak';
+      sameRun=(lastAsmTemplate==='keepedit')?sameRun+1:1;
+      lastAsmTemplate='keepedit';
+    }
     else { pickAsmTemplate(curSection); }
   }
   if(cont){ if(layoutMode==='reveal') revealSwap(s); else if(layoutMode==='card') cardSwap(s); else if(layoutMode==='assemble') placeNow(s); else slideTo(s); } else placeNow(s);
